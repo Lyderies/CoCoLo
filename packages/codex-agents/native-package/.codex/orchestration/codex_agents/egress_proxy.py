@@ -265,6 +265,28 @@ class RecordLimitError(ValueError):
     reason_code = 'record_limit_invalid'
 
 
+@contextlib.contextmanager
+def _open_retained(path, flags=os.O_RDONLY, *, skip_unsafe=False):
+    """Open a retained inode without blocking or following a substituted link."""
+    try:
+        descriptor = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError as exc:
+        if not skip_unsafe or exc.errno not in (errno.ENOENT, errno.ELOOP):
+            raise
+        yield None
+        return
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+            if not skip_unsafe:
+                raise OSError('unsafe record file')
+            yield None
+            return
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
 class RecordLog:
     """Bounded rotating attempts; lock refusals have a separate bounded record."""
 
@@ -418,28 +440,18 @@ class RecordLog:
             return False
         for path in (self.path, self.path + '.refused'):
             for candidate in (path, path + '.1'):
-                try:
-                    fd = os.open(candidate, os.O_RDWR | os.O_NOFOLLOW)
-                except OSError as exc:
-                    if exc.errno in (errno.ENOENT, errno.ELOOP):
+                with _open_retained(candidate, os.O_RDWR, skip_unsafe=True) as fd:
+                    if fd is None:
                         continue
-                    raise
-                try:
-                    info = os.fstat(fd)
-                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
-                        raise OSError('unsafe record file')
                     with os.fdopen(os.dup(fd), 'rb') as rows:
                         for line in rows:
                             try:
                                 row = json.loads(line) if line.endswith(b'\n') else {}
-                            except (ValueError, UnicodeError):
+                            except (ValueError, UnicodeError, RecursionError):
                                 continue
                             if isinstance(row, dict) and row.get('completion_id') == identity:
                                 os.fsync(fd)
                                 return True
-                finally:
-                    with contextlib.suppress(OSError):
-                        os.close(fd)
         return False
 
     def _reconcile(self, path):
@@ -449,29 +461,22 @@ class RecordLog:
             return
         offset, line, identity, rolled_back, inode = pending
         try:
-            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+            with _open_retained(path, os.O_RDWR) as fd:
+                info = os.fstat(fd)
+                if (info.st_dev, info.st_ino) != inode:
+                    # The uncertain bytes belong to the old inode, not this file.
+                    # Completion lookup will prove any retained rotated row below.
+                    del self._uncertain[path]
+                    return
+                remaining = info.st_size - offset
+                present = remaining >= len(line) and os.pread(fd, len(line), offset) == line
+                if not rolled_back and remaining and not present:
+                    raise OSError('record file has an uncertain row')
+                os.fsync(fd)
+                del self._uncertain[path]
         except FileNotFoundError:
             # A peer rotated away the destination while holding this flock.
             del self._uncertain[path]
-            return
-        try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
-                raise OSError('unsafe record file')
-            if (info.st_dev, info.st_ino) != inode:
-                # The uncertain bytes belong to the old inode, not this file.
-                # Completion lookup will prove any retained rotated row below.
-                del self._uncertain[path]
-                return
-            remaining = info.st_size - offset
-            present = remaining >= len(line) and os.pread(fd, len(line), offset) == line
-            if not rolled_back and remaining and not present:
-                raise OSError('record file has an uncertain row')
-            os.fsync(fd)
-            del self._uncertain[path]
-        finally:
-            with contextlib.suppress(OSError):
-                os.close(fd)
 
     @contextlib.contextmanager
     def _sequence(self, deadline):
@@ -500,15 +505,8 @@ class RecordLog:
                     finally:
                         os.close(source)
                 for name in (self.path, self.path + '.1', self.path + '.refused', self.path + '.refused.1'):
-                    try:
-                        source = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-                    except OSError as exc:
-                        if exc.errno in (errno.ENOENT, errno.ELOOP):
-                            continue
-                        raise
-                    try:
-                        info = os.fstat(source)
-                        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                    with _open_retained(name, skip_unsafe=True) as source:
+                        if source is None:
                             continue  # unsafe main must still permit refusal persistence
                         with os.fdopen(os.dup(source), 'rb') as rows:
                             for line in rows:
@@ -519,8 +517,6 @@ class RecordLog:
                                 value = row.get('_record_sequence') if isinstance(row, dict) else None
                                 if type(value) is int:
                                     previous = max(previous, value)
-                    finally:
-                        os.close(source)
                 sequence = max(previous + 1, time.monotonic_ns())
                 if sequence >= 10 ** 32:
                     raise OSError('record sequence exhausted')
@@ -676,12 +672,9 @@ class RecordLog:
             # prefix. Refuse under the same flock before rotation or append,
             # including for a new RecordLog instance in another process.
             if size:
-                tail = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-                try:
+                with _open_retained(path) as tail:
                     if os.pread(tail, 1, size - 1) != b'\n':
                         raise OSError('record file has an incomplete row')
-                finally:
-                    os.close(tail)
         except FileNotFoundError:
             size = 0
         if size and size + len(line) > self.max_bytes:
@@ -736,8 +729,9 @@ def read_records(directory: str, run_id: Optional[str] = None) -> list:
     rows = []
     for name in (RECORD_FILE + ".refused.1", RECORD_FILE + ".refused", RECORD_FILE + ".1", RECORD_FILE):
         try:
-            with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as handle:
-                lines = handle.read().splitlines()
+            with _open_retained(os.path.join(directory, name)) as descriptor:
+                with os.fdopen(os.dup(descriptor), encoding="utf-8", errors="replace") as handle:
+                    lines = handle.read().splitlines()
         except OSError:
             continue
         for line in lines:

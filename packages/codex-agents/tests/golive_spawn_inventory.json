@@ -294,7 +294,7 @@
   "module_ast_sha256": "b24eadf0e0d66cfe440e2f8b6eee699c49b99082b27ad2d0fc3a10fb5b85f483"
  },
  "codex_agents/egress_proxy.py": {
-  "module_ast_sha256": "db959fda1741a7f6b3e92809feb8f3c735c7d1b561d3759c28ff36fddd95bcf4"
+  "module_ast_sha256": "7b565a161abb362b4ac2554c24d72d41739cd6816bf3a36c6b04afe48485b159"
  },
  "codex_agents/enforce_guard.py": {
   "module_ast_sha256": "bdfa8c0a0b9a701bae2221f08bcc7bc10f087b735b2d7ec57657570a636f1f36"

@@ -1,3 +1,21 @@
+# E4a acceptance correction — confirmation 2
+
+COCOLO-EXCEPTION via tools/cocolo-builder.sh; fix/114-e4a at 24c9b43d9. Runner OFF; containers OFF; FAKES ONLY, COCOLO_SKIP_REAL_PODMAN=1. No real credentials/sign-in files accessed, no raw repository logs/evidence written, no commits attempted. Changes remain uncommitted. Red-test file: packages/codex-agents/tests/test_g4_e4a_proxy.py. No run remains in flight.
+
+Incoming: reviews/040-g4-e4a-confirm2-run-20261218-191309 confirmed fix2 items 1–2; this small correction closes the remaining item 3/4 unit gaps under G4E4A-5/-9. Requirements preceded tests. Red wrapper: 42 tests / 0.325 s, three failing FIFO subcases and two recursive-JSON errors. Green E4a wrapper: 42 tests / 0.347 s. Both completion-bearing destinations now tolerate a retained FIFO and recursive JSON; read_records skips FIFO without blocking. The old sequence-only FIFO test now asserts the actual open/read boundary rather than a one-second wait. Exact old -> new assertion and D1849 pin are in assertions.md.
+
+One safe-open context manager extracts fix2's nonblocking/no-follow/fstat/regular-owner-single-link logic, reused by ALL retained-row reads including completion lookup, sequence recovery, read_records, reconciliation and append-tail proof. Completion lookup tolerates RecursionError; its matching-row fsync failures remain errors. No durable acknowledgment, counter protocol or record shape changes. Historical lifetime_caps.json stays untouched.
+
+Final fake-only affected wrapper: test_g4_e4a_proxy, test_golive_proxy_transport, test_lifetime_cap_guard, test_golive_git_inventory, test_golive_activation, test_review_verdict_required: 164 tests / 22.602 s; failures=1, errors=2. All 42 E4a tests, lifetime guard, inventory and metadata checks pass. Remaining failures match the prior handoff: activation K2 custody['boot'] is None, transport native listener startup refusal and native local bind EPERM. Automatic approval review rejected the fake-only escalated native rerun with “approval request failed”; no native pass claimed. The earlier pre-registration run was 164 / 23.874 s and additionally detected six missing catalogue links, corrected before the final run.
+
+Canonical parallel_tests --module codex:tests.test_g4_e4a_proxy: exit 0, elapsed 1.000 s (module 0.951 s), metadata_errors=[], process_leaks=[]. Root wrapper test_generate_test_metadata + tests.test_s1_launch_metadata: 9 tests / 22.099 s, all pass, metadata_errors=[]. Catalogue regenerated; no new requirement ID/module/tag. Ruff 0.16.3 check . and git diff --check pass.
+
+Outgoing obligations retain the existing stable IDs below: H-G4E4A-1 remains primary native replay/integration disposition before acceptance; H-G4E4A-4 additionally requires primary to commit the named red tests before green and independently confirm this acceptance correction. H-G4E4A-2 remains E4a2 after F5; all other dispositions below are unchanged.
+
+---
+
+## Prior fix2/fix2b handoff (historical)
+
 # E4a fix round 2 (LAST) — four findings unit-proven; integration acceptance pending
 
 COCOLO-EXCEPTION via tools/cocolo-builder.sh; worktree g4e4a, branch fix/114-e4a, base 2e34229b4. Runner OFF; containers OFF; FAKES ONLY; every test invocation uses COCOLO_SKIP_REAL_PODMAN=1. No real credentials, sign-in files or containers accessed. No git commit attempted; all changes remain uncommitted. Red-test file: packages/codex-agents/tests/test_g4_e4a_proxy.py. No raw test logs or evidence files written into this repository; wrapper-managed temporary outputs remain for owner cleanup. No run remains in flight.
