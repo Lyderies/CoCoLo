@@ -2701,11 +2701,18 @@
  },
  "G4E4A-5": {
   "checks": [
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_is_synced_before_rename_and_directory_before_append",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_sync_failure_before_row_refuses_then_recovers",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_sync_failure_does_not_invalidate_durable_row",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_equal_clocks_and_restart_keep_strict_cross_destination_order",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_fifo_recovery_scan_never_blocks_main_or_refusal",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_invalid_and_unreadable_counters_recover_on_both_destinations",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_nested_json_recovery_line_does_not_stop_healthy_write",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_read_records_keeps_cross_destination_append_order",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_retained_rows_recover_stale_or_missing_counter_after_restart",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_rotation_directory_contract_without_listener",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_and_rollback_failure_reconciles_one_completion",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_stall_keeps_independent_refusal_persistence",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_short_sequence_reservation_refuses_then_next_writer_recovers"
   ],
   "source": "tests/requirements/g4e4a.json#G4E4A-5",
@@ -2720,9 +2727,13 @@
    "codex:tests.test_g4_e4a_proxy.ProxyTests.test_listener_peer_refusal_precedes_read_and_is_not_recorded_twice",
    "codex:tests.test_g4_e4a_proxy.ProxyTests.test_malformed_rpc_is_not_falsely_acknowledged_as_recorded",
    "codex:tests.test_g4_e4a_proxy.ProxyTests.test_owner_connect_record_oserror_does_not_request_second_refusal",
+   "codex:tests.test_g4_e4a_proxy.ProxyTests.test_peer_and_connect_rpc_retry_unless_recorder_is_durable",
    "codex:tests.test_g4_e4a_proxy.ProxyTests.test_production_peer_rpc_records_once_and_marks_refusal",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_sync_failure_before_row_refuses_then_recovers",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_counter_sync_failure_does_not_invalidate_durable_row",
-   "codex:tests.test_g4_e4a_proxy.RecordTests.test_production_owner_marks_audit_and_does_not_duplicate_limit_refusal"
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_main_oserror_marks_only_durable_refusal_fallback",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_production_owner_marks_audit_and_does_not_duplicate_limit_refusal",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_and_rollback_failure_reconciles_one_completion"
   ],
   "source": "tests/requirements/g4e4a.json#G4E4A-6",
   "statement": "One refused listener exchange records once, including owner-refused CONNECT and forward responses; malformed local input still records."
@@ -2740,7 +2751,8 @@
  "G4E4A-8": {
   "checks": [
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_main_timeout_refusal_overflow_is_bounded_and_durable",
-   "codex:tests.test_g4_e4a_proxy.RecordTests.test_record_lock_is_outermost_and_fallback_is_independent"
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_record_lock_is_outermost_and_fallback_is_independent",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_stall_keeps_independent_refusal_persistence"
   ],
   "source": "tests/requirements/g4e4a.json#G4E4A-8",
   "statement": "RecordLog.lock is the outer main-record lock, before writer and persistence locks. Independent refusal persistence must remain possible while the main lock is held."
@@ -2748,8 +2760,11 @@
  "G4E4A-9": {
   "checks": [
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_competing_shared_writer_cannot_append_under_held_outer_lock",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_fifo_recovery_scan_never_blocks_main_or_refusal",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_invalid_completion_fields_do_not_deduplicate_ordinary_attempts",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_malformed_and_nonobject_rows_do_not_hide_following_valid_rows",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_nested_json_recovery_line_does_not_stop_healthy_write",
+   "codex:tests.test_g4_e4a_proxy.RecordTests.test_row_sync_and_rollback_failure_reconciles_one_completion",
    "codex:tests.test_g4_e4a_proxy.RecordTests.test_short_sequence_reservation_refuses_then_next_writer_recovers"
   ],
   "source": "tests/requirements/g4e4a.json#G4E4A-9",

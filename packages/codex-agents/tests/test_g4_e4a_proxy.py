@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import stat
 from pathlib import Path
 import tempfile
 import threading
@@ -198,6 +199,32 @@ class ProxyTests(unittest.TestCase):
         self.transport.record = None
         self.assertFalse(process.handle(frame).get('recorded', False))
 
+    @requirements('G4E4A-6')
+    def test_peer_and_connect_rpc_retry_unless_recorder_is_durable(self):
+        self.activate()
+        process = lp.ListenerProcess.__new__(lp.ListenerProcess)
+        process.owner = mock.Mock(transport=self.transport)
+        for operation in ('peer', 'connect'):
+            for outcome in ('missing', 'failed', 'durable-error', 'success'):
+                with self.subTest(operation=operation, outcome=outcome):
+                    error = OSError('synthetic recorder failure')
+                    error.refusal_recorded = outcome == 'durable-error'
+                    self.transport.record = (None if outcome == 'missing' else
+                        mock.Mock(side_effect=error if outcome != 'success' else None))
+                    frame = {'op': operation, 'peer': 'untrusted',
+                             'head': b'CONNECT api.openai.com:443 HTTP/1.1\r\n\r\n'.hex()}
+                    reply = process.handle(frame)
+                    durable = outcome in ('durable-error', 'success')
+                    self.assertEqual({'refused': True, **({'recorded': True} if durable else {})}, reply)
+                    # Feed the actual owner RPC reply through the production listener.
+                    replies = ([{}] if operation == 'connect' else []) + [reply, {}]
+                    client, frames = self.listener(replies)
+                    expected = (['peer', 'connect'] if operation == 'connect' else ['peer'])
+                    self.assertEqual(expected + ([] if durable else ['record']),
+                                     [row['op'] for row in frames if 'op' in row])
+                    if operation == 'peer':
+                        client.makefile.assert_not_called()
+
 
 
 class RecordTests(unittest.TestCase):
@@ -216,6 +243,19 @@ class RecordTests(unittest.TestCase):
         contract = RecordTests('test_the_record_is_bounded_by_rotation')
         contract.records = str(self.root)
         contract.test_the_record_is_bounded_by_rotation()
+
+    @requirements('G4E4A-6')
+    def test_main_oserror_marks_only_durable_refusal_fallback(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory)
+                with mock.patch.object(log, '_write', side_effect=OSError('synthetic main error')), \
+                        mock.patch.object(log, 'write_refusal', wraps=log.write_refusal,
+                                          side_effect=OSError('synthetic fallback error') if failed else None):
+                    with self.assertRaises(OSError) as caught:
+                        log.write({'run': 'refused'})
+                self.assertEqual(not failed, getattr(caught.exception, 'refusal_recorded', False))
+                self.assertEqual(0 if failed else 1, len(ep.read_records(directory)))
 
     @requirements('G4E4A-3')
     def test_record_limit_valueerror_becomes_one_named_refusal(self):
@@ -356,6 +396,186 @@ class RecordTests(unittest.TestCase):
                 row = json.loads(Path(directory, ep.RECORD_FILE + '.refused').read_text())
                 self.assertEqual(9001, row['_record_sequence'])
 
+    @requirements('G4E4A-5')
+    def test_invalid_and_unreadable_counters_recover_on_both_destinations(self):
+        for counter in (b'', b'garbage', b'0000000000000000', 'unreadable'):
+            with self.subTest(counter=counter), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory, ep.RECORD_FILE)
+                path.write_text(json.dumps({'run': 'old', '_record_sequence': 9000}) + '\n')
+                Path(str(path) + '.sequence').write_bytes(counter if isinstance(counter, bytes) else b'')
+                pread = os.pread
+                def read(fd, size, offset):
+                    if counter == 'unreadable' and os.fstat(fd).st_ino == Path(str(path) + '.sequence').stat().st_ino:
+                        raise OSError('synthetic unreadable counter')
+                    return pread(fd, size, offset)
+                with mock.patch.object(ep.time, 'monotonic_ns', return_value=1):
+                    with mock.patch.object(ep.os, 'pread', side_effect=read):
+                        ep.RecordLog(directory).write({'run': 'main'})
+                    ep.RecordLog(directory).write_refusal({'run': 'refusal'})
+                self.assertEqual(['old', 'main', 'refusal'], [r['run'] for r in ep.read_records(directory)])
+                self.assertEqual(9002, int(Path(str(path) + '.sequence').read_bytes()))
+
+    @requirements('G4E4A-5')
+    def test_counter_is_synced_before_rename_and_directory_before_append(self):
+        log = ep.RecordLog(str(self.root))
+        events = []
+        sync, replace, append = os.fsync, os.replace, log._append
+        def fsync(fd):
+            events.append('temp-sync' if Path(log.path + '.sequence.pending').exists() else 'dir-sync')
+            return sync(fd)
+        def rename(source, destination):
+            events.append('rename')
+            return replace(source, destination)
+        def row(path, data):
+            events.append('append')
+            return append(path, data)
+        with mock.patch.object(ep.os, 'fsync', side_effect=fsync), \
+                mock.patch.object(ep.os, 'replace', side_effect=rename), \
+                mock.patch.object(log, '_append', side_effect=row):
+            log.write({'run': 'healthy'})
+        self.assertEqual(['temp-sync', 'rename', 'dir-sync', 'append'], events[:4])
+
+    @requirements('G4E4A-5', 'G4E4A-9')
+    def test_fifo_recovery_scan_never_blocks_main_or_refusal(self):
+        for suffix in ('.1', '.refused.1'):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory)
+                fifo = log.path + suffix
+                os.mkfifo(fifo, 0o600)
+                done = threading.Event()
+                errors = []
+                def persist():
+                    try:
+                        log.write({'run': 'main'})
+                        log.write_refusal({'run': 'refusal'})
+                    except Exception as exc:
+                        errors.append(exc)
+                    finally:
+                        done.set()
+                worker = threading.Thread(target=persist, daemon=True)
+                worker.start()
+                try:
+                    self.assertTrue(done.wait(1), 'FIFO open blocked the sequence reservation')
+                finally:
+                    # Rescue a regressed blocking open before removing the fixture.
+                    rescue = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+                    worker.join(2)
+                    os.close(rescue)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual([], errors)
+                self.assertEqual('main', json.loads(Path(log.path).read_text())['run'])
+                self.assertEqual('refusal', json.loads(Path(log.path + '.refused').read_text())['run'])
+
+    @requirements('G4E4A-5', 'G4E4A-9')
+    def test_nested_json_recovery_line_does_not_stop_healthy_write(self):
+        log = ep.RecordLog(str(self.root))
+        depth = 2000
+        Path(log.path).write_text('[' * depth + '0' + ']' * depth + '\n' +
+                                  json.dumps({'run': 'old', '_record_sequence': 9000}) + '\n')
+        loads = json.loads
+        nested = []
+        def decode(line):
+            if line.startswith((b'[' if isinstance(line, bytes) else '[') * depth):
+                nested.append(True)
+                # Python 3.14's iterative decoder can accept this fixture;
+                # model the recursion failure on supported recursive decoders.
+                raise RecursionError('synthetic nested JSON decoder limit')
+            return loads(line)
+        with mock.patch.object(ep.time, 'monotonic_ns', return_value=1), \
+                mock.patch.object(ep.json, 'loads', side_effect=decode):
+            log.write({'run': 'main'})
+            log.write_refusal({'run': 'refusal'})
+            self.assertEqual(['old', 'main', 'refusal'], [r['run'] for r in ep.read_records(str(self.root))])
+        self.assertTrue(nested)
+        self.assertEqual(9002, int(Path(log.path + '.sequence').read_bytes()))
+
+    @requirements('G4E4A-5', 'G4E4A-6')
+    def test_counter_sync_failure_before_row_refuses_then_recovers(self):
+        for target in ('temp', 'directory'):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory)
+                sync = os.fsync
+                faults = []
+                def fail_metadata(fd):
+                    if ((target == 'directory' and stat.S_ISDIR(os.fstat(fd).st_mode)) or
+                            (target == 'temp' and Path(log.path + '.sequence.pending').exists())):
+                        faults.append(target)
+                        raise OSError('synthetic reservation sync failure')
+                    return sync(fd)
+                with mock.patch.object(ep.os, 'fsync', side_effect=fail_metadata), \
+                        mock.patch.object(ep.sys, 'stderr', new_callable=io.StringIO):
+                    with self.assertRaises(OSError) as caught:
+                        log.write({'run': 'failed'})
+                self.assertTrue(faults)
+                self.assertFalse(getattr(caught.exception, 'refusal_recorded', False))
+                self.assertEqual([], ep.read_records(directory))
+                ep.RecordLog(directory).write({'run': 'main'})
+                ep.RecordLog(directory).write_refusal({'run': 'refusal'})
+                self.assertEqual(['main', 'refusal'], [r['run'] for r in ep.read_records(directory)])
+                self.assertFalse(Path(log.path + '.sequence.pending').exists())
+
+    @requirements('G4E4A-5', 'G4E4A-8')
+    def test_row_sync_stall_keeps_independent_refusal_persistence(self):
+        log = ep.RecordLog(str(self.root))
+        entered, release = threading.Event(), threading.Event()
+        sync = os.fsync
+        errors = []
+        def stall_row(fd):
+            if Path(log.path).exists() and os.fstat(fd).st_ino == Path(log.path).stat().st_ino:
+                entered.set()
+                if not release.wait(2):
+                    raise OSError('synthetic row sync was not released')
+            return sync(fd)
+        def persist():
+            try:
+                log._write({'run': 'main'})
+            except Exception as exc:
+                errors.append(exc)
+        worker = threading.Thread(target=persist)
+        with mock.patch.object(ep.os, 'fsync', side_effect=stall_row):
+            try:
+                worker.start()
+                self.assertTrue(entered.wait(1))
+                ep.RecordLog(str(self.root)).write_refusal({'run': 'refusal'})
+                self.assertFalse(release.is_set())
+                self.assertEqual('refusal', json.loads(Path(log.path + '.refused').read_text())['run'])
+            finally:
+                release.set()
+                worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([], errors)
+        self.assertEqual(['main', 'refusal'], [r['run'] for r in ep.read_records(str(self.root))])
+
+    @requirements('G4E4A-5', 'G4E4A-6', 'G4E4A-9')
+    def test_row_sync_and_rollback_failure_reconciles_one_completion(self):
+        for destination in ('main', 'refusal'):
+            with self.subTest(destination=destination), tempfile.TemporaryDirectory() as directory:
+                log = ep.RecordLog(directory)
+                path = log.path + ('.refused' if destination == 'refusal' else '')
+                row = {'run': 'completed', 'completion_id': 'synthetic-completion', 'decision': 'allow'}
+                sync = os.fsync
+                faults = []
+                def fail_row(fd):
+                    if Path(path).exists() and os.fstat(fd).st_ino == Path(path).stat().st_ino:
+                        faults.append(True)
+                        raise OSError('synthetic row sync failure')
+                    return sync(fd)
+                with mock.patch.object(ep.os, 'fsync', side_effect=fail_row), \
+                        mock.patch.object(ep.os, 'ftruncate', side_effect=OSError('synthetic rollback failure')), \
+                        mock.patch.object(ep.sys, 'stderr', new_callable=io.StringIO):
+                    with self.assertRaises(OSError):
+                        (log._write if destination == 'main' else log.write_refusal)(row)
+                self.assertTrue(faults)
+                self.assertTrue(log._uncertain)
+                self.assertEqual(1, len(ep.read_records(directory)))
+                (log._write if destination == 'main' else log.write_refusal)(row)
+                self.assertFalse(log._uncertain)
+                ep.RecordLog(directory).write(row)
+                rows = ep.read_records(directory)
+                self.assertEqual(1, len(rows))
+                self.assertEqual('synthetic-completion', rows[0]['completion_id'])
+                self.assertEqual('allow', rows[0]['decision'])
+
     @requirements('G4E4A-5', 'G4E4A-9')
     def test_short_sequence_reservation_refuses_then_next_writer_recovers(self):
         log = ep.RecordLog(str(self.root))
@@ -375,7 +595,7 @@ class RecordTests(unittest.TestCase):
         sync = os.fsync
         failed = []
         def fail_counter(fd):
-            if os.fstat(fd).st_ino == os.stat(log.path + '.sequence').st_ino:
+            if Path(log.path + '.sequence').exists() and os.fstat(fd).st_ino == os.stat(log.path + '.sequence').st_ino:
                 failed.append(True)
                 raise OSError('synthetic counter metadata sync failure')
             return sync(fd)
