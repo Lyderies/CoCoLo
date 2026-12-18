@@ -30,3 +30,14 @@ Unit evidence here does not close that native obligation.
 Merge bar: requirements then deterministic red tests then product fixes;
 named wrappers, catalogue/metadata validation, lint and exact assertion pins.
 Codex sandbox leaves changes uncommitted for primary red/green commits.
+
+Fix round 2 acceptance (confirmation reviews/040-g4-f2e-confirm-run-*):
+F2e-1/F2e-4 tests must count and inspect the actual injected operation for
+successor synchronization, intent unlink, post-unlink directory fsync followed
+by restoration-create failure, and persistent restoration-fsync failure.
+Successor publication may succeed where needed to reach later phases; subsequent
+record + note + fchmod publication must fail. Each journey starts with an empty
+marker and proves fresh-store LoginBusy and refusal through a later production
+ContainerRecovery/runtime/store. A reached unlink requires an already synchronized
+successor; a failed successor sync must leave the original durable intent linked.
+This round changes tests and this unit's requirement/status/assertion docs only.

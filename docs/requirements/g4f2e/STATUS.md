@@ -1,3 +1,85 @@
+# F2e fix round 2 status — 2026-12-18 (LAST; tests/docs only)
+
+Base `49af22fd4`, branch `fix/114-f2e`. Requirement updated first, reached-fault
+assertions shown red before fixing the test harness. No production changes,
+commits, installs, service actions, credentials/sign-ins/container access, raw
+logs or evidence files added. Runner OFF, containers OFF; synthetic fixtures
+only; COCOLO_SKIP_REAL_PODMAN=1 for every run. Only the existing F2e test module
+and this unit's REQUIREMENTS.md, STATUS.md, assertions.md changed.
+
+Incoming IDs: GL-ID-4 / F2e-1, F2e-2, F2e-3, F2e-4; H-G4F2D-1; D1896,
+D1849; confirmation HIGH coverage finding reviews/040-g4-f2e-confirm-run-*
+(no additional finding ID supplied). F2e-2/F2e-3 product/tests and DeathProof
+pins unchanged. H-G4F2D-1 remains OPEN for primary/native proof at G4 4.6,
+including the frozen candidate's F2d socket/process, metadata and Linux lists.
+Fresh independent confirmation is still required; unit proof grants no activation.
+
+Red-test file: `packages/codex-agents/tests/test_g4_f2e_recovery_intent.py`.
+Added exact reached-operation assertions to the incoming harness first: unlink
+control, replacement-create and replacement-fsync all RED because their injected
+call lists were empty. Red wrapper: 33 tests / 8.698 s; those three failures
+plus the previously recorded activation boot-identity None failure. These are
+coverage/harness reds against `49af22fd4`, not new product regression claims.
+
+F2e-1/F2e-4 now GREEN in all eight RecoveryIntentTests (nine phase journeys,
+including separate initial-directory and successor-file fsync subtests):
+
+- Successor fsync failure is actually reached; original durable intent remains.
+- Unlink failure is actually reached exactly once, AFTER real successor file
+  AND directory fsync; original intent and successor remain.
+- Post-unlink directory fsync fails, restoration create is actually reached and
+  fails; the already durable successor remains, with no replacement intent.
+- Post-unlink directory fsync and restoration file fsync both actually fail;
+  restoration create occurs exactly once and no restoration sync succeeds.
+- Directory-open/pre-unlink-directory-fsync controls also count their faults;
+  post-unlink-only control asserts successful restoration file + directory fsync.
+
+Every completion phase combines exactly counted fallback record failure,
+exactly one inspected note failure and sticky-fchmod failure. Markers start
+empty and remain empty; journal settlement stays held while faults are active.
+Read-only status and private mode/payload checks preserve every surviving
+custody record; fresh-store reserve raises LoginBusy. With faults removed, a
+NEW production ContainerRecovery -> ContainerRuntime -> LoginStore recovery
+retains permanent refusal, settles fenced and still denies reserve.
+
+Old -> new assertions: blanket _persist_refusal error -> real successor
+publication within completion, fallback publication error afterward; unreachable
+faults -> exact call/order checks. Unconditional zero intent unlinks -> zero
+before successor durability, exactly one AFTER real successor file + directory
+fsync for later phases. Unconditional intent existence -> phase-specific durable
+custody plus explicit restoration existence/mode/payload checks. Full per-test
+accounting is in assertions.md. No requirement weakened; no renamed/new module,
+decorator, registry ID, catalogue entry, AST pin or generated file changed.
+
+Checks (control wrapper path as in historical command section below):
+
+- Final codex F2e + mandatory lifetime/activation wrapper: 33 tests / 8.626 s;
+  F2e 8/8 and lifetime 7/7 pass; only activation
+  test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing fails
+  at test_golive_activation.py:747, custody boot unexpectedly None. Same failure
+  occurred in the red run and is recorded in fix1; no new exact-base run claimed.
+- Root test_generate_test_metadata + tests.test_s1_launch_metadata: 9 passed /
+  19.795 s, metadata_errors empty.
+- Codex tests.test_review_verdict_required + mandatory lifetime/activation:
+  36 tests / 19.660 s; review catalogue 11/11 and lifetime 7/7 pass,
+  metadata_errors empty; same single activation failure.
+- parallel_tests --module codex:tests.test_g4_f2e_recovery_intent: eight pass,
+  metadata_errors and requirement_failures empty; final worker elapsed 0.6 s,
+  summed worker time 0.597 s.
+- Ruff check . and git diff --check pass. No rule, stage, layer or audit relaxed.
+  All test runs have completed; nothing remains running.
+
+Wrapper scratch retained for owner cleanup: /private/tmp/claude-501/
+rt-g4f2e-{80437,81280,81648,81841,82518}. Previous parallel run record:
+$TMPDIR/cocolo-test-record-yh1358u7 (0.721 s worker elapsed, 0.671 s summed
+worker time; all eight passed, metadata_errors empty).
+
+The historical fix1 coverage claims and README.md checklist below this revision
+are superseded by this phase-reach correction; their passing tests did NOT
+prove the named restoration/unlink phases. No new product fix is claimed.
+
+## Historical status from fix round 1 (superseded phase-coverage claims)
+
 # F2e fix round 1 status — 2026-12-18
 
 Starting revision `382eb488f`, branch fix/114-f2e. Requirements updated first,
