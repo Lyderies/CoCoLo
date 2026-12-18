@@ -75,8 +75,10 @@ CLAUDE_DISABLED_PLUGINS = (
 #   tier. What such a policy changes is stopped only where an init check runs and only when the init frame shows it
 #   (S47D-K1): the bridge run and the billing probe check the permission mode, plugins, tools, MCP servers, model and
 #   memory; the runner session checks memory only (`init_memory_present`). An owned bridge reader also checks
-#   the fixed command against its host plan. The runner's direct dispatch now monitors init on the host;
-#   containers stay OFF pending S26 (docs/requirements/g4f5/STATUS.md). Anything else it sets (a managed hook, say) is not seen
+#   the in-image container command against its host plan. For prompt-only direct dispatch, the host checks its init
+#   frame for memory, permission mode, plugins, tools and MCP servers; missing or malformed init also fails.
+#   The container is stopped on failure; containers stay OFF until the S26 go-live
+#   (docs/requirements/g4f5/STATUS.md). Anything else it sets (a managed hook, say) is not seen
 #   (docs/security-model.md, docs/requirements/s47d/EVIDENCE.md R3).
 CLAUDE_NO_SETTING_SOURCES = ''
 

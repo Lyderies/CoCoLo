@@ -95,9 +95,11 @@ and tools installed under your home folder, which the rule then runs.
   control. What they change is stopped only where an init check runs and only when the
   init frame shows it: the bridge run and the billing probe stop a child whose permission mode, plugins,
   tools, MCP servers, model or memory differ; the runner session is stopped on memory only; anything else
-  (a managed hook, say) is not seen. The fixed in-image container command parses no init frame, so none
-  of these checks runs on it: containers are switched off until the S26 go-live, which requires the same
-  init checks on that command first.
+  (a managed hook, say) is not seen. The in-image container command is checked against its host plan by
+  the owned bridge reader. For prompt-only direct dispatch, the host checks its init frame for memory,
+  permission mode, plugins, tools and MCP servers; missing or malformed init also fails. The container
+  is stopped on failure. Containers remain OFF until the S26 go-live and its native and owner-live
+  acceptance gates are satisfied.
 - **Owner-signed attestation.** Per account in each project, you sign that extra usage and credit
   purchases are off, with your one passphrase-protected owner key. `attest.py` signs only the bytes it
   rebuilt from your answers, keys without a passphrase are refused, and signing runs without `ssh-agent`,

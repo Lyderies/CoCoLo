@@ -2,6 +2,8 @@
 
 Incoming IDs: G4F5-1, BLK-15, S47D-K1, F4 / F4d, D1894, D1902, H-G4F5-CODES, H-G4F5-MONITOR, H-G4F5-TESTFIX. H-G4F5-LIVE and H-G4F5-NATIVE retain their outgoing acceptance obligations. No requirement or exact refusal-code assertion is weakened.
 
+F5c incoming IDs: S47D-R3, S47D-K1, G4F5-1; H-G4F5-NATIVE remains pending primary acceptance. No assertions or pins changed. Statement old → new: unnamed fixed-command monitoring in child_launch.py and obsolete no-init-check claim in security-model.md → explicit in-image container command host checks for prompt-only direct dispatch, failure stops, and OFF until S26 go-live. Existing test_s47d_claude.py is untouched; its RemainingSourceTests regression is the red-test file for this correction.
+
 ## Existing fixture: old → new
 
 Only `test_golive_results_accc.BridgeRefusalTests.run_lines` setup changes:

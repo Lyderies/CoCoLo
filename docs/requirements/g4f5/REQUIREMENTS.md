@@ -16,6 +16,8 @@ The prompt-only init handshake must return the running handle once init is admit
 
 ## Acceptance
 
+F5c native-run correction: the S47D-R3 statement in child_launch.py and docs/security-model.md must name the bridge run, billing probe, runner session, in-image container command and S26. Describe the prompt-only direct dispatch's host init checks (memory, permission mode, plugins, tools, MCP, missing/malformed init), stopping the container on failure, and containers remaining OFF until S26 go-live. Preserve the S47D-K1 exclusions of broader claims and the existing memory-fence wording tests. No test assertion changes are authorized or needed for this correction.
+
 Seven individually failing fake-engine regressions (memory, permission, plugin, tools, MCP, missing init, malformed init), a valid-init control and verdict parity. Run the named affected modules and metadata checks. H-G4F5-LIVE remains with G3 / G4 sub-gate 4.8.
 
 ## Scope disposition
