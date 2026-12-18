@@ -1,16 +1,17 @@
-# F7a status — fix round 1 (docs)
+# F7a status — FINAL (fix round 2 of 2; docs only)
 
 Incoming IDs: H-N21 implemented; H-U21-B-1 / H-N20 (F8b, D1895)
 prerequisite is present, with its native/owner-live acceptance separate. H-N25
-belongs to F7b. Requirements and behavior are unchanged by this fix round.
+belongs to F7b. Requirements and behavior are unchanged by this final documentation round.
 Runner OFF; containers OFF; fakes only; COCOLO_SKIP_REAL_PODMAN=1 on every run.
 No real credentials, sign-in files or containers accessed.
 
 ## Final implementation and assertion state
 
-Base 5f96502b8; primary-recorded red commit 34706195e, green commit 657f30ce3
-(current branch fix/114-f7a). Only this documentation correction is uncommitted;
-this Codex sandbox makes no commits. Red-test file:
+Base 5f96502b8; red commit 34706195e, green commit 657f30ce3, and fix1
+commit 022e40a02 (HEAD on fix/114-f7a). The implementation and prior docs are
+committed through 022e40a02; only this final STATUS.md update is uncommitted.
+This Codex round makes no commits and no production/test edits. Red-test file:
 packages/codex-agents/tests/test_g4_f7a_observe_after.py.
 The sole product change is project_driver.py: missing/failed restoration persists
 uncertain, retaining settlement holds while permitting death-proof capacity release.
@@ -35,12 +36,24 @@ the two stale recovery expectations in those runs were subsequently corrected by
 the primary. Final focused sandbox run: 37 / 15.823s, one activation boot-identity
 failure; new module, inventory and lifetime guard passed. Historical Ruff/diff checks passed.
 Review result.json / vresult.json at control review
-040-g4-f7a-review-run-20261218-140939 found no confirmed product defect. Native
-candidate evidence: 609 tests, 4 failures, 1 error; base: 601 tests with the same
-s32 failing/error test names, without tracebacks proving identical causes. The
-candidate-only watchdog failure remains unexplained; unnamed isolated controls
-and unequal lane load do not close it. Root native evidence: 9 passing tests.
-Independent security review and post-G3 live evidence remain open.
+040-g4-f7a-review-run-20261218-140939 found no confirmed product defect.
+Final confirmation reviews: reviews/040-g4-f7a-confirm-run-* are Codex
+not-ready, evidence only; they do not grant native/live acceptance.
+The primary reports a matched native comparison: four lanes, verbose output,
+the same 38-module set on F7a, with base excluding F7a's own module.
+F7a: 610 tests; base: 602 tests. Both have the IDENTICAL failure set:
+
+- tests.test_golive_activation: u1k2_each_control_route (FAIL + ERROR).
+- tests.test_golive_activation: removing_the_last_gate (FAIL).
+- Loader error for tests.test_s1_launch_metadata, a root module the primary
+  listed in the codex set.
+
+Neither run has an s32 or watchdog failure. The earlier s32/watchdog failures
+were lane interference, not reproduced under matched lanes; the earlier
+candidate-only watchdog concern is superseded by this comparison.
+Root native evidence: 9 passing tests. Independent security review and post-G3
+live evidence remain open. These are primary-reported results, not new runs
+performed in this final documentation round.
 
 Fix-round verification (18 Dec; control tools/run-tests.sh, worktree g4f7a,
 branch fix/114-f7a, codex suite, COCOLO_SKIP_REAL_PODMAN=1):
@@ -51,29 +64,38 @@ branch fix/114-f7a, codex suite, COCOLO_SKIP_REAL_PODMAN=1):
   test_u1k2_each_control_route_succeeds_with_its_effect_and_starts_nothing
   (boot=None at test_golive_activation.py:747), the known sandbox restriction.
 - Automatic approval review rejected the native rerun of those two modules with
-  "approval request failed". Native confirmation remains H-G4F7A-NATIVE.
+  "approval request failed". The primary-reported native results above supersede
+  that historical rejection for the matched comparison; remaining acceptance is tracked below.
 No new/retagged tests or metadata edits; git diff --check passes. No run remains
 in flight. Product/test files, including container_launch.py, remain untouched.
 
 ## restore_observation failure inventory (source inspection only)
 
 Paths below are under packages/codex-agents/native-package/.codex/orchestration/codex_agents/.
-container_launch.py:1292-1309 has no direct raise; its dependencies can propagate:
+container_launch.py:1292-1309 has no direct raise; its dependencies can propagate.
+Source grep of raise/except sites in launch_journal.py and login_store.py was
+checked against the reachable entry/custody_closed and LoginStore constructor paths;
+unrelated journal writes, login reservations and identity locks are excluded.
+Every ordinary Exception below is caught by project_driver.py:3043-3046 and maps
+to the guarded uncertain write at project_driver.py:3047-3051,3055-3065. That write
+requires an available same-instance entry, closed custody, no identity outcome,
+and pending None/unresolved. If its read/write fails, uncertainty is not guaranteed
+to persist; the existing unresolved guard still prevents settlement.
 
 | Exception | Source and condition | Transient? |
 |---|---|---|
-| ContainerLaunchRefused ('invalid_spec') | _admission_for :1122-1128 / _creation_for :1706-1725: same-token admission lock exceeds its bounded wait. | Yes; contention can end. |
-| JournalError | launch_journal.py:398-401 rejects an invalid token; :1411-1443 raises when an entry is replaced on every read attempt. Both entry() and custody_closed() read it. | Invalid token: no; repeated replacement: yes, once writes stop. |
-| OSError and subclasses (e.g. PermissionError, FileNotFoundError, NotADirectoryError) | LoginStore construction (login_store.py:781-787), path resolution and mkdir/lstat (:171-183,617-630); journal descriptor close (:1435) can also propagate. Journal open/fstat/read OSError is instead converted to None. | Depends on errno/cause; temporary I/O/resource failure or a directory race can clear; unsafe layout/permissions require repair. |
-| ValueError | LoginStore path/root/private-directory validation (:171-225,617-630); invalid paths. | No automatic retry remedy for an unchanged unsafe configuration. |
-| KeyError | OS uid absent from pwd.getpwuid (:179-182); missing entry/binding keys if invariants are broken. | Normally configuration/data defect; OS account lookup can become available after external repair. Validated journal entries supply required keys. |
-| TypeError / AttributeError | Invalid token/path/runtime/journal/binding objects; not expected with production types and checked records. | Programming/input defect, no automatic retry remedy. |
-| RuntimeError | Path resolution symlink-loop failure on Python versions exposing RuntimeError; invalid lock ownership/state on context cleanup. | Unsafe path or internal invariant defect, not normal contention. |
-| ImportError (including ModuleNotFoundError) | Local LoginStore import if installation/import resolution is broken. | Installation defect, no normal retry remedy. |
+| ContainerLaunchRefused ('invalid_spec') | container_launch.py:1127 (_admission_for), container_launch.py:1706-1725 (_creation_for): same-token admission lock exceeds its bounded wait. | Yes; contention can end. |
+| JournalError | launch_journal.py:401 rejects an invalid token; launch_journal.py:1443 raises when an entry is replaced on every read attempt. Both entry() and custody_closed() read it. | Invalid token: no; repeated replacement: yes, once writes stop. |
+| OSError and subclasses (e.g. PermissionError, FileNotFoundError, NotADirectoryError) | LoginStore construction (login_store.py:781-787), path resolution (login_store.py:173,182) and mkdir/lstat (login_store.py:620,623,628); journal descriptor close (launch_journal.py:1435) can also propagate. Journal open/fstat/read OSError is instead converted to None. | Depends on errno/cause; temporary I/O/resource failure or a directory race can clear; unsafe layout/permissions require repair. |
+| ValueError | Explicit validation raises at login_store.py:175,216,218,221,224,630; path resolution at login_store.py:173,182,628 can also reject invalid paths. | No automatic retry remedy for an unchanged unsafe configuration. |
+| KeyError | OS uid absent from pwd.getpwuid (login_store.py:181); missing entry/binding keys at container_launch.py:1297,1304,1307-1309 if invariants are broken. | Normally configuration/data defect; OS account lookup can become available after external repair. Validated journal entries supply required keys. |
+| TypeError / AttributeError | Invalid path at login_store.py:172-173 or invalid runtime/journal/binding at container_launch.py:1296-1309; not expected with production types and checked records. | Programming/input defect, no automatic retry remedy. |
+| RuntimeError | Path resolution at login_store.py:173,182,628 on Python versions exposing RuntimeError for symlink loops; invalid lock state at container_launch.py:1720-1721. | Unsafe path or internal invariant defect, not normal contention. |
+| ImportError (including ModuleNotFoundError) | Local LoginStore import at container_launch.py:1294 if installation/import resolution is broken. | Installation defect, no normal retry remedy. |
 
 As with other Python calls, allocation failures (MemoryError), interpreter shutdown
-and asynchronous BaseException interruptions are possible; KeyboardInterrupt and
-SystemExit are not caught by the driver's except Exception. No identity-file read,
+and asynchronous BaseException interruptions are possible. MemoryError maps through
+the same guarded uncertain write; KeyboardInterrupt and SystemExit are not caught by the driver's except Exception. No identity-file read,
 provider observation, writer reservation or identity lock acquisition occurs in
 restore_observation: IdentityLockBusy and LoginBusy are not its normal failure modes.
 Missing/unreadable/unsafe journal evidence, absent/consumed binding, wrong instance,
@@ -94,13 +116,17 @@ uncertainty when restoration fails; behavior is unchanged here.
 | ID | Source | Obligation | Proof class | Receiver / stage |
 |---|---|---|---|---|
 | H-G4F7A-LIVE | H-N21; REQUIREMENTS.md:22-28 production callers | After G3, prove missing-before restart/lost-child uncertainty without admitted charge, mismatch never admitted, matching control settles through production driver/ledger on the candidate. | live | U18 Stage F / G4 4.6 |
-| H-G4F7A-NATIVE | Review result.json / vresult.json; REQUIREMENTS.md merge bar | Run the complete named scope below on a frozen candidate; compare base/candidate watchdog under equivalent load with exact invocations, named results and tracebacks; resolve s32 cause attribution and obtain independent/security review. Assertion correction is already applied. | native + review | Primary before U18 Stage F / G4 4.6 acceptance |
+| H-G4F7A-NATIVE | Review result.json / vresult.json; REQUIREMENTS.md merge bar | Primary matched native comparison recorded above (610/602, identical activation/loader failures, no s32/watchdog failure); retain exact invocations, named results and tracebacks in control evidence and disposition the shared failures/module placement. Obtain independent/security review; confirmation remains not-ready, evidence only. Assertion correction is already applied. | native + review | Primary before U18 Stage F / G4 4.6 acceptance |
 | H-G4F7A-RESTORE-RETRY | container_launch.py:1127,1292-1309; launch_journal.py:1443; project_driver.py:3043-3051,3077-3078 | Assess the permanent uncertainty after transient restoration failure; collect synthetic failure-then-clear evidence through RunDriver._settle_lost (production callback registered project_driver.py:3621, invoked container_recovery.py:323), and decide any future retry policy against the existing failure=>uncertainty requirement before changing behavior. | unit + review | Primary, G4 4.6 acceptance disposition |
 
 ## Native module inventory for the primary
 
-Codex: 36 existing modules below PLUS tests.test_g4_f7a_observe_after = 37.
-Keep COCOLO_SKIP_REAL_PODMAN=1; use tools/run-tests.sh on the frozen candidate.
+Original Codex inventory: 36 existing modules below PLUS
+tests.test_g4_f7a_observe_after = 37. The primary matched comparison used these
+plus the root module tests.test_s1_launch_metadata in the codex set = 38; base
+excluded only tests.test_g4_f7a_observe_after (37 modules). Its loader error is
+recorded above. Keep COCOLO_SKIP_REAL_PODMAN=1; use tools/run-tests.sh on the
+frozen candidate.
 tests.test_golive_identity, tests.test_golive_recovery,
 tests.test_project_driver, tests.test_container_recovery,
 tests.test_account_observation, tests.test_account_observation_backup,
