@@ -22,6 +22,7 @@ from .dispatch_api import cause_detail
 from .host_paths import redact_home
 
 _DIGEST = re.compile(r'[0-9a-f]{64}')
+_CAPACITY_FIELDS = frozenset({'admission_room', 'result_blockers'})
 _SPEC_KEYS = {'id', 'summary', 'packet', 'context', 'objective', 'verify_objective', 'expected_output', 'evidence',
               'task'}
 _TASK_KEYS = {'type', 'risk', 'reason', 'prior_findings'}
@@ -139,10 +140,9 @@ def _refused_step(name, reply, returncode):
     allowed = required | {'cause', 'detail'}
     if type(reply) is not dict:
         raise _RefusalRuleError('invalid_envelope')
-    capacity = {'admission_room', 'result_blockers'}
-    has_capacity = reply.get('reason_code') == 'result_capacity_busy' and capacity <= reply.keys()
+    has_capacity = reply.get('reason_code') == 'result_capacity_busy' and _CAPACITY_FIELDS <= reply.keys()
     if has_capacity:
-        allowed |= capacity
+        allowed |= _CAPACITY_FIELDS
     if (not required <= reply.keys() <= allowed
             or reply['ready'] is not False
             or any(type(reply[key]) is not str for key in ('reason_code', 'error', 'next_step'))
@@ -150,7 +150,7 @@ def _refused_step(name, reply, returncode):
         raise _RefusalRuleError('invalid_envelope')
     if has_capacity:
         try:
-            checked_capacity_diagnostics({key: reply[key] for key in capacity} | {'recovery_runs': []})
+            checked_capacity_diagnostics({key: reply[key] for key in _CAPACITY_FIELDS} | {'recovery_runs': []})
         except HistoryError:
             raise _RefusalRuleError('invalid_envelope') from None
     cause = reply.get('cause')
@@ -173,6 +173,8 @@ def _refused_step(name, reply, returncode):
     refusal = {'ready': False, 'reason_code': code, 'next_step': next_step(code), 'step': name}
     if cause is not None:
         refusal['cause'] = cause
+    if has_capacity:
+        refusal.update({key: reply[key] for key in _CAPACITY_FIELDS})
     return refusal
 
 
@@ -460,6 +462,8 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                         cause['detail'] = cause_detail(reply['detail'])
                 if code == 'review_step_unreadable' and reply.get('ready') is False and 'rejection_rule' in reply:
                     cause = {'rejection_rule': reply['rejection_rule']}
+                if code == 'result_capacity_busy' and _CAPACITY_FIELDS <= reply.keys():
+                    cause = {**(cause or {}), **{key: reply[key] for key in _CAPACITY_FIELDS}}
             raise ReviewError(code if type(code) is str else 'review_step_refused', name, cause=cause)
         return reply
 

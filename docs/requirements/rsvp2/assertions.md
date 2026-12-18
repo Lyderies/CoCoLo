@@ -85,3 +85,9 @@ The before column uses `843e08f0c`, the base before D1911 reporting. The after c
 | Spawn inventory `recovery_report.py` | `3717ea212ede3b27a0f3dcae7edee921d1c9c0a7d8ae34e52c546a6c9fe0059a` | `03c95689241da59bd47d6b81cedb2d43248750f843c92b0a7787dc1c031413db` |
 
 The spawn inventory changes are limited to module digests. The process boundaries and arguments match the previous inventory.
+
+## 0.8.114 batch review correction for RSV-P5
+
+| Assertion | Before | After |
+| --- | --- | --- |
+| `test_review_step_recognizes_the_enriched_busy_refusal` | The classifier returned the busy reason and rejected malformed diagnostic fields. | The real learning-review command returns the validated `admission_room` and `result_blockers` values in its JSON refusal and saves them in the dispatch step reply. The test also asserts the exact legacy JSON refusal and the rejection of malformed enriched replies. |
