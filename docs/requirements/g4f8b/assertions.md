@@ -64,3 +64,10 @@ Runtime AST inventory pins (f761ba1b1 -> Fix round 2; no process sinks added):
 | `codex_agents/owner_vm_login.py` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` | `b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240` |
 | `codex_agents/owner_vm_login.py:ProviderSignIn._login:subprocess.Popen:0` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` | `b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240` |
 | `codex_agents/owner_vm_login.py:ProviderSignIn._observation_popen:subprocess.Popen:0` | `eccb47164066f5e8a3a9756d57aab95d65aa77168a78b8cea96dbdf9b0f83153` | `b4fa9df5595e0bd9aed9bc75d79175eee906264618346816295878fd70551240` |
+
+## 0.8.114 CI fixture
+
+G4F8-1's Linux replacement fixture from `b267d5460` changes the
+`CollectorPaths` argument from raw `sys.argv[2]` to `Path(sys.argv[2])`, as
+the owner CLI supplies. The replacement, retained fake credential and
+subreaper cleanup assertions still apply.

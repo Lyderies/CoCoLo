@@ -1533,11 +1533,12 @@ class ProviderVMEntryTests(unittest.TestCase):
             replacement_script = self.root / 'fake-replacement.py'
             replacement_script.write_text(
                 'import os, sys\n'
+                'from pathlib import Path\n'
                 'sys.path.insert(0, sys.argv[1])\n'
                 'from codex_agents import login_store, owner_vm_login as vm\n'
                 'os.environ.pop("COCOLO_CHILD_SESSION", None)\n'
                 'login_store.SIGN_IN_CONTAINMENT_MARKERS = ()\n'
-                'transaction = vm.ProviderSignIn(vm.CollectorPaths(sys.argv[2]))\n'
+                'transaction = vm.ProviderSignIn(vm.CollectorPaths(Path(sys.argv[2])))\n'
                 'transaction.commit = lambda selected: False\n'
                 'try:\n'
                 '    print(login_store.owner_vm_sign_in(sys.argv[2], "codex", "primary", '

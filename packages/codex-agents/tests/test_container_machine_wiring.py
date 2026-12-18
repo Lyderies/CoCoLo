@@ -452,6 +452,9 @@ class MachineLaunchCase(StateCase):
     """A project service's launcher over a real launch journal and a fake podman with two CoCoLo machines."""
 
     def setUp(self):
+        from tests.test_container_launch import isolate_preparation_registry
+
+        isolate_preparation_registry(self)
         super().setUp()
         from tests.test_container_launch_journal import BRIDGE, write_intent, TimeoutPodman
         from tests.test_container_runtime import FakeClock

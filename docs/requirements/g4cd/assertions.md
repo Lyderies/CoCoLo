@@ -102,3 +102,17 @@ Only these module AST inventory pins change in this round (four rows total):
   create and retained session in each uncertain row, and zero engine creates
   and a retired session on the pre-create refusal. The original exception
   identity, message and retained-session host-launch guard assertions remain.
+
+## 0.8.114 CI fixture isolation
+
+H-G4C-1 / G4C-1 continues to reject overlapping live custody trees and
+filesystem aliases. Since `93976e29b`, process-global snapshots can retain
+the identity of a removed fake directory while its launcher and preparation
+reference one another. Linux can reuse that inode in the next test. The
+contained preparation, trusted dispatch and machine-wiring fixtures change
+from sharing those registries across tests to a fresh ownership map and tree
+snapshot map per test. Production admission and registry locking still run
+inside each test, with the existing overlap, failure and launch assertions.
+On macOS the Linux path probe and a simulated inode reuse reproduced the
+trusted dispatch and machine registration refusals with shared registries.
+Both fixtures pass with isolated registries under the same simulation.

@@ -44,3 +44,11 @@ Pre-approved lifetime-cap registry re-pin: `result_scrubbing.py::_resolve.checks
 - Private retained evidence additionally charges its identity/path and bookkeeping: 22 serialized bytes alone for a 512-character item identity -> at least the 2,013-byte stream-key charge plus source bytes. The additive regression is RED before this correction and requires complete cleanup and identical whole/split output.
 
 Final Fix round 2 catalogue re-pin: `5c2568fe7ed6731f342cb4596232fb99d7566c2443a9b785dbbaa09bb0a4465d` -> `173dd99c1ba3a88c6046ae0feadd7b8ef65255f5e60de6b236bd694bfe7acf96`; twelve additive GL-CON-5 tests in the existing fix1 module, no new module or requirement ID. Generated twice byte-identically.
+
+## 0.8.114 CI audit
+
+F4d merge `72d8a4df6` took the audited Python tree from 8,386,218 to
+8,396,575 bytes. The audit's aggregate source cap changes from 8 MiB to
+9 MiB and its derived report cap from 16 MiB to 18 MiB. The compact full
+report still covers the entire tree, and the existing bound and conformance
+assertions still apply.

@@ -64,3 +64,12 @@ Runner AST pin old → new: `ad20eabce0cf0c5d3a0bad3fe1755d94c444fa2e97cee2ca9bb
 Documentation old → new: unconditional “container is stopped on failure” → stopping is attempted and tracked, and unconfirmed cleanup awaits OS death proof. This states container_launch.monitor_dispatch's existing may_exist behavior; refusal/trust requirements are unchanged.
 
 Final-round catalogue regenerated twice byte-identically: `ea35fa7c1b5dd47af12b1d6930aa2ce07c43d8411fba2812dc0eaed925c70d1e`. Final F5 and root metadata checks report metadata_errors: []. Exactly five new G4F5-1 check entries; module/layer/stage registrations are unchanged.
+
+## 0.8.114 CI inventory
+
+S1-2 and H-G4F5-MONITOR require the exact inventory to include the F5
+host-side process sink introduced by `a992fb0af`.
+`ContainerLauncher.monitor_dispatch:run_child` goes from absent to present
+in the process sink list. The approved container log follower uses the
+started container's attach arguments. Provider builder coverage and the
+exact inventory comparison stay in force.

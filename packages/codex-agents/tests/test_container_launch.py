@@ -17,6 +17,7 @@ import threading
 import fcntl
 import select
 from unittest import mock
+from weakref import WeakValueDictionary
 
 import tests.support  # noqa: F401
 from test_framework import requirements
@@ -30,11 +31,22 @@ from codex_agents.adapters.codex import CodexAdapter
 REAL_LISTENER_PROCESS = login_proxy.ListenerProcess
 
 
+def isolate_preparation_registry(test):
+    from codex_agents import codex_preparation
+
+    # These fixtures can deliberately leave custody unresolved. Their temp
+    # directories are removed at teardown, and Linux can reuse the inodes
+    # while the old launcher and preparation still reference each other.
+    test.enterContext(mock.patch.object(codex_preparation, '_PREPARATION_OWNERS', WeakValueDictionary()))
+    test.enterContext(mock.patch.object(container_launch, '_PREPARATION_TREES', {}))
+
+
 class ContainedPreparationLaunchTests(unittest.TestCase):
     """Production binder/lane/launcher, real custody and mount checks, fake engine."""
     __why_not_scenario__ = 'Native mounted-object identity through start remains H-G4C-1 on the G2 machine.'
 
     def setUp(self):
+        isolate_preparation_registry(self)
         from tests.test_project_runtime import ProjectRuntimeTests
         from tests.test_container_launch_journal import fake_launcher, write_intent, deadline_ms
         from codex_agents import codex_preparation as prep
@@ -1204,6 +1216,7 @@ class TrustedLaunchTests(ContainedCase):
                             'and live platform proofs remain separate acceptance gates.')
 
     def setUp(self):
+        isolate_preparation_registry(self)
         super().setUp()
         # Supply the trusted platform path that the wrapper's clean environment
         # omits. Keep the real protected_roots and effective-mount checks enabled.

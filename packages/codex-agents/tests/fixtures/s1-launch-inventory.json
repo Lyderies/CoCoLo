@@ -48,6 +48,7 @@
     "bridge.py:run_child:factory",
     "client_check.py:_probe.child:run_child",
     "collector_runtime.py:_start_verified_collector:Popen",
+    "container_launch.py:ContainerLauncher.monitor_dispatch:run_child",
     "container_runtime.py#_GUARD::Popen",
     "container_runtime.py:run_guarded:Popen",
     "enforce_guard.py:default_ancestry:run",

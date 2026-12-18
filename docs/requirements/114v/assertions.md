@@ -14,3 +14,9 @@ The 114v builder brief sets the batch version to 0.8.114. D1849 approves require
 - For GL-STORE-9, the `installed_helpers.py` AST hash in `golive_spawn_inventory.json` changes from `585bd08be99dbc74b1a1de5a298336fe5becab2615964ea24f73d898dcf1f92d` to `8cd155a31619b14a3fbff7091c32db9ee645ba1018a66c4fe407679863eb9972`.
 
 The RSV-P5 batch review correction changes the 0.8.114 runtime digest in `runtime-releases.json` from `31b65eb9837d4f1be24977f44a2b4c75904f5ccada9824f742c045e616bfe1b8` to `afdd1d85e0b2e66dae010940221df6aa0a96f8ae4245b386e167d2872aadfa1b`. The GL-STORE-9 spawn inventory pin for `review_runner.py` changes from `4ee8bbbf49d460daf62f858553913d135af7e739479c8a9c2b31cdd7951ff141` to `45d02a352c808795875adb7007d0313c0d6f5382ba3d85506ffd8b22f9f09498`.
+
+The CI correction edits the standalone ownership audit, test fixtures and the
+S1-2 sink inventory. Recomputing from `RUNTIME_FILES` gives
+`afdd1d85e0b2e66dae010940221df6aa0a96f8ae4245b386e167d2872aadfa1b`,
+matching the existing 0.8.114 release record. The runtime spawn and helper
+inventory digest checks cover the same installed files.
