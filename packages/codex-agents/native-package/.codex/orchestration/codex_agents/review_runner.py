@@ -88,7 +88,7 @@ def verifier_task(task_id, block, objective, owned_paths, worker_provider, worke
 class ReviewError(RuntimeError):
     def __init__(self, reason_code: str, detail: str = '', *, cause=None) -> None:
         self.reason_code, self.detail = reason_code, detail
-        # D-CAP-1: a refused step's own cause and detail (fixed identifiers), as the step's reply gave them.
+        # Fixed diagnostic fields for the outer learning-review reply.
         self.cause = cause
         super().__init__('The selected CoCoLo login is busy; retry later.'
                          if reason_code == 'cocolo_login_busy' else reason_code)
@@ -116,29 +116,39 @@ def check_spec(spec, project_root: Path) -> None:
         raise ReviewError('review_invalid_spec')
 
 
+class _RefusalRuleError(ValueError):
+    """A refusal rejected by a named RU-1 rule."""
+
+
 def _unique_reply(pairs):
     reply = dict(pairs)
     if len(reply) != len(pairs):
-        raise ValueError('duplicate reply field')
+        raise _RefusalRuleError('duplicate_key')
     return reply
 
 
 def _refused_step(name, reply, returncode):
     from .client_runtime import RECHECK_REASONS, START_REASONS
     from .contracts import RESULT_VALIDATION_REASON_CODES
-    from .dispatch_api import DISPATCH_REASONS
+    from .dispatch_api import DISPATCH_CAUSES, DISPATCH_REASONS
     from .history_contracts import HISTORY_REASON_CODES
     from .refusal_steps import EXACT, next_step
 
-    if (type(reply) is not dict or reply.keys() != {'ready', 'reason_code', 'error', 'next_step'}
+    required = {'ready', 'reason_code', 'error', 'next_step'}
+    allowed = required | {'cause', 'detail'}
+    if (type(reply) is not dict or not required <= reply.keys() <= allowed
             or reply['ready'] is not False
-            or any(type(reply[key]) is not str for key in ('reason_code', 'error', 'next_step'))):
-        raise ValueError('invalid review refusal')
+            or any(type(reply[key]) is not str for key in ('reason_code', 'error', 'next_step'))
+            or (reply.get('detail') is not None and type(reply['detail']) is not str)):
+        raise _RefusalRuleError('invalid_envelope')
+    cause = reply.get('cause')
+    if 'cause' in reply and (type(cause) is not str or cause not in DISPATCH_CAUSES):
+        raise _RefusalRuleError('unknown_cause')
     code = reply['reason_code']
     if code == 'cocolo_login_busy':
-        if name == 'learning-open-host-run' and returncode == 2:
+        if name == 'learning-open-host-run' and returncode == 2 and reply.keys() == required:
             return {'ready': False, 'reason_code': code}
-        raise ValueError('unexpected login retry')
+        raise _RefusalRuleError('unexpected_login_retry')
 
     # The service contracts and explicit CLI refusals define the vocabulary.
     # A family prefix in the guidance table does not establish a known code.
@@ -147,8 +157,11 @@ def _refused_step(name, reply, returncode):
                  'result_client_unavailable'}
     if not any(code in codes for codes in (START_REASONS, DISPATCH_REASONS, HISTORY_REASON_CODES, RECHECK_REASONS,
                                           RESULT_VALIDATION_REASON_CODES, EXACT, cli_codes)):
-        raise ValueError('unknown review refusal')
-    return {'ready': False, 'reason_code': code, 'next_step': next_step(code), 'step': name}
+        raise _RefusalRuleError('unknown_reason_code')
+    refusal = {'ready': False, 'reason_code': code, 'next_step': next_step(code), 'step': name}
+    if cause is not None:
+        refusal['cause'] = cause
+    return refusal
 
 
 def _claude_primary_caller() -> bool:
@@ -230,13 +243,22 @@ def step_limits(name, args, project_root):
     return OTHER_STEP_LIMITS
 
 
-def project_cli(project_root: Path):
+def project_cli(project_root: Path, *, diagnose_refusals=False):
     """The default caller: this project's installed CLI, isolated, one JSON reply per call.
 
     A Codex primary (and any host that is not plainly Claude) runs the verified protected copy's CLI, whose session
     guard decides. A Claude primary (109v CRV-1) runs the project's installed CLI after the protected copy has been
     byte-checked once against the project's installed files; the copy is pinned, the project files are not locked, so
-    a check-to-exec window remains (no wider than the Claude primary's own direct, unchecked CLI calls)."""
+    a check-to-exec window remains (no wider than the Claude primary's own direct, unchecked CLI calls).
+
+    The review stage enables diagnostics for its saved and outer command replies.
+    """
+    def unreadable(name, rule):
+        refusal = {'ready': False, 'reason_code': 'review_step_unreadable'}
+        if diagnose_refusals:
+            refusal.update(step=name, rejection_rule=rule)
+        return refusal
+
     def call(name, *args):
         from .installed_helpers import protected_helper
         from .immutable_import import parse_json
@@ -250,23 +272,30 @@ def project_cli(project_root: Path):
             done = runner_proc.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
                                     str(target), name, *args],
                                    cwd=cwd, timeout=timeout, limit=cap)
-        unreadable = {'ready': False, 'reason_code': 'review_step_unreadable'}
+        if done.timed_out:
+            return unreadable(name, 'step_timeout')
+        if done.cut:
+            return unreadable(name, 'output_cut')
+        if done.returncode is None or done.returncode < 0:
+            return unreadable(name, 'unconfirmed_exit')
         try:
-            if done.timed_out or done.cut or done.returncode is None or done.returncode < 0:
-                return unreadable
             if done.returncode == 0:
                 reply = parse_json(done.stdout)
                 if type(reply) is not dict or reply.get('ready') is not False:
                     return reply
             # Refusals require unique fields even when the child exits successfully.
             reply = parse_json(done.stdout, object_pairs_hook=_unique_reply)
+        except _RefusalRuleError as error:
+            return unreadable(name, str(error))
         except (ValueError, RecursionError):
-            return unreadable
+            return unreadable(name, 'invalid_json')
         try:
             return _refused_step(name, reply, done.returncode)
+        except _RefusalRuleError as error:
+            return unreadable(name, str(error))
         except Exception:
             # The refusal vocabulary imports and fixed guidance lookup can fail independently of JSON parsing.
-            return unreadable
+            return unreadable(name, 'refusal_guidance_unavailable')
     return call
 
 
@@ -305,7 +334,7 @@ def run(step, spec, work_dir, project_root, *, cli=None, status='completed', sta
 def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
     project_root = Path(project_root).resolve()  # F3: absolute before any step
     check_spec(spec, project_root)
-    cli = cli or project_cli(project_root)
+    cli = cli or project_cli(project_root, diagnose_refusals=True)
     work = Path(work_dir).resolve()
     work.mkdir(parents=True, exist_ok=True)
     if not work.is_dir():
@@ -412,8 +441,13 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         if type(reply) is not dict or reply.get('ready') is False or reply.get('valid') is False:
             code = reply.get('reason_code') if type(reply) is dict else None
             cause = None
-            if type(reply) is dict and cause_detail(reply.get('cause')) is not None:
-                cause = {'cause': reply['cause'], 'detail': cause_detail(reply.get('detail'))}
+            if type(reply) is dict:
+                if cause_detail(reply.get('cause')) is not None:
+                    cause = {'cause': reply['cause']}
+                    if 'detail' in reply:
+                        cause['detail'] = cause_detail(reply['detail'])
+                if code == 'review_step_unreadable' and reply.get('ready') is False and 'rejection_rule' in reply:
+                    cause = {'rejection_rule': reply['rejection_rule']}
             raise ReviewError(code if type(code) is str else 'review_step_refused', name, cause=cause)
         return reply
 
