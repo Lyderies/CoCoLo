@@ -1,5 +1,7 @@
 {
+ "codex:tests.test_g4_f2e_recovery_intent": 1.0,
  "root:test_publish_gate": 4.0,
+ "codex:tests.test_g4_f4e_scrub": 1.0,
  "codex:tests.test_prompt_stdin": 0.3,
  "claude:tests.test_contracts": 0.23,
  "claude:tests.test_job_read_tool": 0.25,
@@ -596,6 +598,7 @@
  "codex:tests.test_b7b_budgets.BudgetMeasurements.test_service_startup_owns_real_writer_and_driver_and_cleans_up": 1.1,
  "codex:tests.test_b7b_budgets.BudgetMeasurements.test_successful_outcome_lookup_at_zero_and_100000_tombstones": 12.82,
  "codex:tests.test_b7b_recovery": 1.24,
+ "codex:tests.test_rsv_p2_capacity_reasons": 0.2,
  "codex:tests.test_b7b_terminal": 3.27,
  "codex:tests.test_backup_installed_project": 1.98,
  "codex:tests.test_backup_installed_project.InstalledBackupManifestTests.test_schema_eight_claim_and_receipt_restore_with_parent_uniqueness": 0.6,
@@ -4528,7 +4531,7 @@
  "codex:tests.test_lane_restart_threads.LaneRestartThreadTests.test_billing_observation_bootstrap_cleanup_leaves_no_worker_threads": 1.0,
  "codex:tests.test_lane_restart_threads.LaneRestartThreadTests.test_shared_cleanup_releases_all_worker_names_after_body": 1.0,
  "codex:tests.test_golive_u21_checklist": 0.1,
- "codex:tests.test_golive_u21_binding": 0.9,
+ "codex:tests.test_golive_u21_binding": 6.0,
  "codex:tests.test_golive_proxy_transport": 11.0,
  "codex:tests.test_golive_imports": 0.75,
  "codex:tests.test_golive_helpers": 20.0,
@@ -4559,5 +4562,10 @@
  "codex:tests.test_review_step_stop_process": 12.0,
  "root:test_e2e_review_limits": 480.0,
  "codex:tests.test_contained_preparation": 8.0,
- "codex:tests.test_g4f6_owner": 3.5
+ "codex:tests.test_g4f6_owner": 3.5,
+ "codex:tests.test_g4_e2_lock_order": 1.0,
+ "codex:tests.test_g4_f7a_observe_after": 18.2,
+ "codex:tests.test_g4_ruf3_dispatch_refusal": 1.1,
+ "codex:tests.test_g4_f5_contained_init": 5.0,
+ "codex:tests.test_g4_e4a_proxy": 1.0
 }

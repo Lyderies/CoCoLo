@@ -3043,10 +3043,26 @@ class RunDriver:
         try:
             provider = self._containers.restore_observation(entry['token'])
         except Exception:
-            return  # Binding could not be restored: settlement stays held; capacity can still be freed.
-        if provider is not None:
-            self._observe_contained_entry_after(entry, provider, 'after-recovery-' + hashlib.sha256(
-                (self._journal.instance + entry['token']).encode()).hexdigest()[:32])
+            provider = None
+        if provider is None:
+            # Missing/consumed before evidence cannot be replaced by today's sign-in.
+            # Persist the failed comparison so later services do not retry it as unresolved.
+            self._mark_contained_identity_uncertain(entry['token'])
+            return  # Settlement stays held; death proof can still free capacity.
+        self._observe_contained_entry_after(entry, provider, 'after-recovery-' + hashlib.sha256(
+            (self._journal.instance + entry['token']).encode()).hexdigest()[:32])
+
+    def _mark_contained_identity_uncertain(self, token):
+        """Record an unavailable after comparison without replacing a durable decision."""
+        try:
+            entry = self._journal.entry(token)
+            if (entry is not None and entry['instance'] == self._journal.instance
+                    and self._journal.custody_closed(token)
+                    and entry.get('identity_outcome') is None
+                    and entry.get('identity_pending') in {None, 'unresolved'}):
+                self._journal.identity_pending(token, 'uncertain')
+        except Exception:
+            pass  # The admission's durable unresolved guard still refuses settlement.
 
     def _observe_contained_entry_after(self, entry, provider, request_id):
         """Shared account observer and identity decision for live completion and restart recovery."""
@@ -3072,13 +3088,7 @@ class RunDriver:
                 entry['container_id'], entry['cgroup_path'] or '', machine=entry.get('machine'))
             return self._containers.observe_after(started, identities[0].get('account_fingerprint')).outcome
         except Exception:
-            try:
-                entry = self._journal.entry(token)
-                if entry is not None and entry.get('identity_outcome') is None and entry.get(
-                        'identity_pending') in {None, 'unresolved'}:
-                    self._journal.identity_pending(token, 'uncertain')
-            except Exception:
-                pass  # The admission's durable unresolved guard still refuses settlement.
+            self._mark_contained_identity_uncertain(token)
         finally:
             call.role = call.host_client = call.context = None
         return None
@@ -3329,12 +3339,15 @@ class RunDriver:
         inspected = set()
         entries = journal.entries()
         pending, process_pending, stops, unreachable = set(), set(), set(), set()
+        fenced = set()
+        details = {}
         complete = True  # no entry was unreadable and no step failed (the recovery notes are published only then)
         # A4D-1: a clean stop also needs this listing to hold every entry file (a plain list does not say so).
         listed = getattr(entries, 'complete', False) is True
         call = getattr(self, '_call', None)
         if call is not None:
             call.recovery_unreachable = unreachable
+            call.recovery_details = details
         try:
             claimed_requests = {entry['claim_request_id'] for entry in entries if entry.get('version') == 1}
             for entry in entries:
@@ -3351,6 +3364,8 @@ class RunDriver:
                             inspected.add(launch_journal_key(entry))
                             if entry['outcome'] != 'fenced':
                                 lost[handle] = (host_client, 'released')
+                            else:
+                                fenced.add(handle)
                         elif own and entry['instance'] == journal.instance:
                             # A4D-1: this instance's own outstanding intent (a failed `_forget_intent`, or a claim
                             # sent with no answer) is not settled at its own stop: held for the next service.
@@ -3369,6 +3384,8 @@ class RunDriver:
                                 pending.discard(handle)
                                 if outcome == 'settled':
                                     lost[handle] = (host_client, 'released')
+                                else:
+                                    fenced.add(handle)
                             elif outcome != 'removed':
                                 pending.add(handle)
                         continue
@@ -3405,8 +3422,11 @@ class RunDriver:
                         if entry['state'] == 'stop_failed':
                             stops.add(handle)
                         if adopted or (instance != journal.instance and not own):
-                            if recovery is not None and entry['bridge_run_id'] not in self._unverified_known:
-                                recovering.append(entry)  # UH-3: a run learnt unverified is not recovered again
+                            if recovery is not None:
+                                if entry['bridge_run_id'] in self._unverified_known:
+                                    details[handle] = 'unverified_skipped'
+                                else:
+                                    recovering.append(entry)  # UH-3: a run learnt unverified is not recovered again
                             continue
                         if instance != journal.instance or not self._own_container_gone(entry):
                             continue
@@ -3424,6 +3444,7 @@ class RunDriver:
                         recovering.append(entry)  # proven-gone legacy custody still needs container preflight
                         continue
                     if entry['bridge_run_id'] in self._unverified_known:
+                        details[handle] = 'unverified_skipped'
                         continue  # UH-3: the update left this hold unverified; it stays unchanged, never retried here
                     try:
                         reply = self._settle_entry(entry)
@@ -3432,16 +3453,18 @@ class RunDriver:
                             unreachable.add(handle)
                         continue
                     except HistoryError as error:
-                        if error.reason_code == 'history_conflict':
-                            self._takeover_unverified(entry)
+                        if error.reason_code == 'history_conflict' and self._takeover_unverified(entry):
+                            details[handle] = 'unverified_skipped'
                         continue
                     except Exception:
                         continue  # A local failure is not evidence that the account is unreachable.
                     if not self._remove_workspace(entry['workspace']):
+                        details[handle] = 'workspace_not_removed'
                         continue  # B4s r1 (MED 2): not confirmed gone; the next sweep replays the identical settlement
                     try:
                         journal.settled(launch_journal_key(entry), reply['state'])
                     except JournalError:
+                        details[handle] = 'journal_not_settled'
                         continue
                     lost[handle] = (host_client, 'released')
                     pending.discard(handle)
@@ -3475,18 +3498,39 @@ class RunDriver:
                     except Exception:
                         pass  # Asked again on the next sweep.
             notes = getattr(getattr(getattr(self, '_runtime', None), 'persistence', None), 'recovery_notes', None)
+            if notes is not None and not complete:
+                settled = fenced | {handle for handle, (_, state) in lost.items() if state == 'released'}
+                notes.clear_settled_runs(settled - pending)
             if notes is not None and complete:
                 counts = dict.fromkeys(RECOVERY_REASONS, 0)
                 counts.update(needs_settlement=len(pending), needs_process_evidence=len(process_pending),
                               stop_failed=len(stops), account_unreachable=len(unreachable & pending))
+                for handle in stops:
+                    details.setdefault(handle, 'stop_failed')
                 notes.publish(counts, runs={'needs_settlement': pending, 'needs_process_evidence': process_pending,
-                                            'stop_failed': stops, 'account_unreachable': unreachable & pending})
+                                            'stop_failed': stops, 'account_unreachable': unreachable & pending},
+                              details=details)
             return SweepResult(lost, complete=complete and listed, pending=pending)
         finally:
             if call is not None:
                 call.recovery_unreachable = None
+                call.recovery_details = None
 
     _unverified_known = ()
+
+    def _note_recovery_reason(self, entry, reason):
+        details = getattr(getattr(self, '_call', None), 'recovery_details', None)
+        handle = entry.get('run_handle')
+        if details is not None and type(handle) is str:
+            details[handle] = reason
+
+    @contextlib.contextmanager
+    def _observe_settlement_failure(self, entry, reason):
+        try:
+            yield
+        except Exception:
+            self._note_recovery_reason(entry, reason)
+            raise
 
     def _takeover_unverified(self, entry):
         """UH-3 (decisions 366/367): after a `history_conflict`, does the store's durable record (written by the
@@ -3509,8 +3553,9 @@ class RunDriver:
         try:
             return self._settle_entry(entry)
         except HistoryError as error:
-            if error.reason_code == 'history_conflict' and entry.get('bridge_run_id') is not None:
-                self._takeover_unverified(entry)
+            if (error.reason_code == 'history_conflict' and entry.get('bridge_run_id') is not None
+                    and self._takeover_unverified(entry)):
+                self._note_recovery_reason(entry, 'unverified_skipped')
             raise
 
     def _settle_intent(self, entry, claimed):
@@ -3553,12 +3598,14 @@ class RunDriver:
                         entry['host_client'])}
                 return None
             if not self._remove_workspace(entry['workspace']):
+                self._note_recovery_reason(entry, 'workspace_not_removed')
                 if receipt is not None:
                     journal.remove(receipt['bridge_run_id'])  # the intent stays the single record; replay is identical
                 return None
-            if receipt is not None:
-                journal.settled(receipt['bridge_run_id'], outcome)
-            journal.settled(token, outcome)
+            with self._observe_settlement_failure(entry, 'journal_not_settled'):
+                if receipt is not None:
+                    journal.settled(receipt['bridge_run_id'], outcome)
+                journal.settled(token, outcome)
         except Exception:
             return None
         self._intent_fences = {k: v for k, v in self._intent_fences.items() if k != entry['claim_request_id']}
@@ -3579,18 +3626,19 @@ class RunDriver:
             return False
         try:
             lease = ResultLeaseBinding(**entry['lease'])
-            try:
-                opened = self._settlement_step('open_account_settlement', lease.run_handle, lease.attempt,
-                    'lost-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32],
-                    SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
-                                    entry['bridge_run_id'], parse_bounded_json(bytes.fromhex(
-                                        entry['storage_evidence']))['lease']['lease_digest'],
-                                    outcome=(None if entry.get('identity_outcome') == 'admitted' else entry.get('identity_outcome'))).payload(),
-                    runtime_digest=COLLECTOR_RUNTIME_DIGEST)['state']
-            except HistoryError as error:
-                if error.reason_code != 'history_result_not_reserved':
-                    raise
-                opened = None  # nothing of this attempt is outstanding in the store
+            with self._observe_settlement_failure(entry, 'settle_failed:open_account_settlement'):
+                try:
+                    opened = self._settlement_step('open_account_settlement', lease.run_handle, lease.attempt,
+                        'lost-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32],
+                        SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
+                                        entry['bridge_run_id'], parse_bounded_json(bytes.fromhex(
+                                            entry['storage_evidence']))['lease']['lease_digest'],
+                                        outcome=(None if entry.get('identity_outcome') == 'admitted' else entry.get('identity_outcome'))).payload(),
+                        runtime_digest=COLLECTOR_RUNTIME_DIGEST)['state']
+                except HistoryError as error:
+                    if error.reason_code != 'history_result_not_reserved':
+                        raise
+                    opened = None  # nothing of this attempt is outstanding in the store
             if opened == 'releasing':
                 self._settle_entry(entry)
         except Exception:
@@ -3610,7 +3658,8 @@ class RunDriver:
                 self._containers, self._journal, fence=lambda entry: self._fence_entry(entry),
                 observe_after=self._observe_recovered_after,
                 settle=self._settle_recovered, release_capacity=lambda entry: self._settle_entry(entry, capacity_only=True),
-                remove_workspace=lambda workspace: self._remove_workspace(workspace), clock=self._clock)
+                remove_workspace=lambda workspace: self._remove_workspace(workspace),
+                note_pending=self._note_recovery_reason, clock=self._clock)
         return self._recovery
 
     def _own_container_gone(self, entry):
@@ -3696,20 +3745,22 @@ class RunDriver:
             request_id = 'death-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32]
             outbox = None
         else:
-            self._arbitrate_publication(lease, entry)
+            with self._observe_settlement_failure(entry, 'settle_failed:arbitrate_publication'):
+                self._arbitrate_publication(lease, entry)
             evidence = bytes.fromhex(entry['storage_evidence'])
             settle = SettleLostInput(entry['run_handle'], entry['identity_digest'], entry['claim_request_id'],
                                      entry['bridge_run_id'], parse_bounded_json(evidence)['lease']['lease_digest'],
                                      outcome=(None if entry.get('identity_outcome') == 'admitted' else entry.get('identity_outcome')))
             request_id = 'lost-' + hashlib.sha256(entry['bridge_run_id'].encode()).hexdigest()[:32]
-            try:
-                opened = self._settlement_step('open_account_settlement', lease.run_handle, lease.attempt, request_id,
-                                               settle.payload(), runtime_digest=COLLECTOR_RUNTIME_DIGEST)
-            except HistoryError as error:
-                if error.reason_code != 'history_result_not_reserved':
-                    raise
-                opened = {'state': None}  # Nothing of this attempt is left to settle in the store: the account alone.
-            outbox = opened['state']
+            with self._observe_settlement_failure(entry, 'settle_failed:open_account_settlement'):
+                try:
+                    opened = self._settlement_step('open_account_settlement', lease.run_handle, lease.attempt, request_id,
+                                                   settle.payload(), runtime_digest=COLLECTOR_RUNTIME_DIGEST)
+                except HistoryError as error:
+                    if error.reason_code != 'history_result_not_reserved':
+                        raise
+                    opened = {'state': None}  # Nothing of this attempt is left to settle in the store: the account alone.
+                outbox = opened['state']
         custody = canonical_json({'purpose': 'run', 'lease': entry['lease'], 'storage_evidence': entry['storage_evidence'],
                                   'terminal_evidence': None, 'cleanup_evidence': None})
         call = self._call
@@ -3721,6 +3772,7 @@ class RunDriver:
                 reply = client.settle_lost_run(settle, request_id=request_id)
             except Exception:
                 if capacity_only or outbox != 'settled':
+                    self._note_recovery_reason(entry, 'settle_failed:settle_lost_run')
                     raise
                 # B4s r1 (HIGH 1): the store holds this attempt's verified settlement (the account only closes a run
                 # it settled or released), so its local receipt finishes the journal even when the account cannot
@@ -3729,7 +3781,8 @@ class RunDriver:
                         'known': True}
             if capacity_only:
                 return reply  # Death proof frees capacity; no closure or project settlement is recorded.
-            closure = None if outbox != 'releasing' else client.lost_run_closure(settle, request_id=request_id)
+            with self._observe_settlement_failure(entry, 'settle_failed:lost_run_closure'):
+                closure = None if outbox != 'releasing' else client.lost_run_closure(settle, request_id=request_id)
         except AccountError as error:
             failed = getattr(call, 'recovery_unreachable', None)
             if error.reason_code == 'account_unavailable' and failed is not None:
@@ -3738,7 +3791,8 @@ class RunDriver:
         finally:
             call.role = call.host_client = call.context = None
         if closure is not None:
-            self._settlement_step('record_account_settlement', lease, canonical_json(closure))
+            with self._observe_settlement_failure(entry, 'settle_failed:record_account_settlement'):
+                self._settlement_step('record_account_settlement', lease, canonical_json(closure))
         return reply
 
     def _fence_entry(self, entry):

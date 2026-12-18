@@ -1322,6 +1322,18 @@ def holds_report_client(state_root, project_root, *, host_client):
         return None  # A diagnostic; no database fallback or private error text.
 
 
+def capacity_diagnostics_client(state_root, project_root, *, host_client):
+    """Read the enrolled project service's diagnostics when the operation is available."""
+    try:
+        state = CollectorPaths(state_root)
+        scope, _, endpoint = read_runtime_hint(state, project_root)
+        history = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)
+        enroll_clients(state, project_root, scope, (endpoint,), host_client=host_client)
+        return history.capacity_diagnostics()
+    except Exception:
+        return None
+
+
 def takeover_report_client(state_root, project_root, *, host_client, run_handle=None):
     """New B4t diagnostic operation; existing replies keep their closed shapes."""
     try:

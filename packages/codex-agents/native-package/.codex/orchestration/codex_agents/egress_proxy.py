@@ -49,6 +49,7 @@ if __name__ == '__main__':
 
 import argparse
 import contextlib
+import errno
 from dataclasses import dataclass
 import hashlib
 import fcntl
@@ -259,6 +260,33 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(seconds)) + f".{int(seconds % 1 * 1000):03d}Z"
 
 
+class RecordLimitError(ValueError):
+    """A configuration/row limit refusal with no untrusted diagnostic text."""
+    reason_code = 'record_limit_invalid'
+
+
+@contextlib.contextmanager
+def _open_retained(path, flags=os.O_RDONLY, *, skip_unsafe=False):
+    """Open a retained inode without blocking or following a substituted link."""
+    try:
+        descriptor = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError as exc:
+        if not skip_unsafe or exc.errno not in (errno.ENOENT, errno.ELOOP):
+            raise
+        yield None
+        return
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+            if not skip_unsafe:
+                raise OSError('unsafe record file')
+            yield None
+            return
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
 class RecordLog:
     """Bounded rotating attempts; lock refusals have a separate bounded record."""
 
@@ -275,81 +303,366 @@ class RecordLog:
                 writer = cls(directory, max_bytes)
                 cls._writers[key] = writer
             elif writer.max_bytes != max_bytes:
-                raise ValueError('inconsistent record limit')
+                raise RecordLimitError('inconsistent record limit')
             return writer
+
+    @classmethod
+    def refuse_limit(cls, directory):
+        """Use the existing writer/limit for a rejected startup configuration."""
+        key = os.path.abspath(directory)
+        with cls._writers_lock:
+            writer = cls._writers.get(key)
+            if writer is None:
+                writer = cls(key)
+                cls._writers[key] = writer
+        writer.write_refusal({'time': _now(), 'run': None, 'decision': 'deny',
+                              'reason': 'record limit invalid', 'reason_code': 'record_limit_invalid'})
 
     def __init__(self, directory: str, max_bytes: int = DEFAULT_MAX_BYTES):
         if type(max_bytes) is not int or max_bytes < 1024:
-            raise ValueError("max_bytes must be a whole number of bytes, 1024 or more")
-        self.path = os.path.join(directory, RECORD_FILE)
+            raise RecordLimitError("max_bytes must be a whole number of bytes, 1024 or more")
+        self.path = os.path.join(os.path.abspath(directory), RECORD_FILE)
         self.max_bytes = max_bytes
+        # Outermost main-record lock: lock -> _writer -> identity flock ->
+        # destination flock. No callback may acquire lock from inside persistence.
+        # Fallback intentionally uses its independent writer and destination flock.
         self.lock = threading.Lock()
+        # A stalled main append must not own the fallback's admission mutex.
+        self._writer = threading.RLock()
+        self._fallback_writer = threading.RLock()
+        self._uncertain = {}
+        # Bound outstanding handler I/O even when the filesystem never returns.
+        self._handler_slots = threading.BoundedSemaphore(2)
+        self._fallback_slots = threading.BoundedSemaphore(1)
         try:
             self.size = os.path.getsize(self.path)
         except OSError:
             self.size = 0
 
-    def write(self, record: dict, *, deadline=None, completed=False) -> None:
-        deadline = time.monotonic() + 1 if deadline is None else deadline
-        line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
-        acquired = self.lock.acquire(timeout=max(0, deadline - time.monotonic()))
-        try:
-            if not acquired:
-                raise TimeoutError('record writer deadline expired')
-            # Project proxy and trusted per-run processes share this one record.
-            # Re-read the length under an OS lock so rotations cannot race.
-            lock = os.open(self.path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    @staticmethod
+    def _acquire_flock(fd, deadline):
+        while time.monotonic() < deadline:
             try:
-                while True:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError('record lock deadline expired')
-                    try:
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        break
-                    except BlockingIOError:
-                        time.sleep(min(.01, max(0, deadline - time.monotonic())))
-                self._append(self.path, line)
-            finally:
-                os.close(lock)
-        except TimeoutError as exc:
-            try:
-                self.write_refusal(record, completed=completed)
-            except OSError:
-                pass  # refusal evidence was emitted to stderr; preserve the original timeout
-            else:
-                exc.completion_recorded = completed
-            raise
-        finally:
-            if acquired:
-                self.lock.release()
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                time.sleep(min(.001, max(0, deadline - time.monotonic())))
+        raise TimeoutError('record lock deadline expired')
 
-    def write_refusal(self, record, *, completed=False):
-        """Retry audit evidence independently of the main lock; never relabel a completion as a denial."""
-        refusal = {**record, 'audit_required': True, 'record_error': 'record lock deadline expired'}
-        if not completed:
-            refusal.update(decision='deny', reason='record lock deadline expired')
-        fallback = self.path + '.refused'
-        fd = None
+    @contextlib.contextmanager
+    def _flock(self, path, deadline):
+        fd = os.open(path + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            fd = os.open(fallback + '.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-            fallback_deadline = time.monotonic() + .1
-            while True:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= fallback_deadline:
-                        raise TimeoutError('refusal record lock deadline expired') from None
-                    time.sleep(.001)
-            self._append(fallback, (json.dumps(refusal, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
-        except OSError:
-            print(json.dumps(refusal, sort_keys=True), file=sys.stderr, flush=True)
-            raise
+            self._acquire_flock(fd, deadline)
+            yield
         finally:
-            if fd is not None:
+            # Unlock/close errors never invalidate a row already fsynced.
+            with contextlib.suppress(OSError):
                 os.close(fd)
 
+    @staticmethod
+    def _completion_id(record):
+        identity = record.get('completion_id')
+        return identity if isinstance(identity, str) and identity else None
+
+    def _limit_record(self, record):
+        # Routing fields are summaries. Completion identities are either retained
+        # exactly within the bounded summary or omitted, never truncated into a
+        # different identity that could falsely acknowledge completed persistence.
+        identity = self._completion_id(record)
+        refusal = {key: _printable(record[key], 32) for key in
+                   ('time', 'run', 'client', 'host') if key in record}
+        if identity is not None and len(json.dumps(identity, ensure_ascii=True)) <= 256:
+            refusal['completion_id'] = identity
+        refusal.update(reason_code='record_limit_invalid', reason='record limit invalid', decision='deny')
+        return refusal
+
+    def write(self, record: dict, *, deadline=None, completed=False) -> None:
+        """Bound every caller, including direct owner and login-policy writes.
+
+        Admission and main persistence share one deadline. Reserve another .2 s
+        for the independent fallback; stuck filesystem calls retain their locks
+        on at most two helpers until they return, never on the calling thread.
+        """
+        completed = self._completion_id(record) is not None
+        deadline = time.monotonic() + 1 if deadline is None else deadline
+        fallback_deadline = deadline + .2
+        done, errors = threading.Event(), []
+
+        def persist():
+            try:
+                self._write(record, deadline=deadline, completed=completed)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                self._handler_slots.release()
+                done.set()
+
+        try:
+            if not self._handler_slots.acquire(timeout=max(0, deadline - time.monotonic())):
+                raise TimeoutError('record worker deadline expired')
+            try:
+                threading.Thread(target=persist, name='egress-record-' + threading.current_thread().name,
+                                 daemon=True).start()
+            except Exception:
+                self._handler_slots.release()
+                raise
+            if not done.wait(max(0, deadline - time.monotonic())):
+                raise TimeoutError('record persistence deadline expired')
+            if errors:
+                raise errors[0]
+        except (OSError, ValueError) as error:
+            # A configuration/record-limit ValueError must follow the same audited
+            # refusal path as a timeout, never escape an owner callback as ValueError.
+            exc = OSError('record_limit_invalid') if isinstance(error, ValueError) else error
+            if isinstance(error, ValueError):
+                exc.reason_code = 'record_limit_invalid'
+                record = self._limit_record(record)
+                completed = self._completion_id(record) is not None
+            exc.refusal_attempted = True
+            try:
+                completion_recorded = self.write_refusal(record, completed=completed, deadline=fallback_deadline)
+            except OSError:
+                pass  # independent fallback already emitted observable evidence
+            else:
+                exc.refusal_recorded = True
+                exc.completion_recorded = completion_recorded
+            raise exc from None
+
+    def _completion_present(self, identity):
+        """Caller holds the cross-destination identity flock through insertion.
+
+        Destination flocks serialize appends/rotation; the identity flock makes
+        lookup plus insertion atomic for all ID-bearing writers. Lookup never
+        needs the main writer mutex/flock, so a busy main permits fallback.
+        """
+        if identity is None:
+            return False
+        for path in (self.path, self.path + '.refused'):
+            for candidate in (path, path + '.1'):
+                with _open_retained(candidate, os.O_RDWR, skip_unsafe=True) as fd:
+                    if fd is None:
+                        continue
+                    with os.fdopen(os.dup(fd), 'rb') as rows:
+                        for line in rows:
+                            try:
+                                row = json.loads(line) if line.endswith(b'\n') else {}
+                            except (ValueError, UnicodeError, RecursionError):
+                                continue
+                            if isinstance(row, dict) and row.get('completion_id') == identity:
+                                os.fsync(fd)
+                                return True
+        return False
+
+    def _reconcile(self, path):
+        """Reconcile only this destination, with its flock held by the caller."""
+        pending = self._uncertain.get(path)
+        if pending is None:
+            return
+        offset, line, identity, rolled_back, inode = pending
+        try:
+            with _open_retained(path, os.O_RDWR) as fd:
+                info = os.fstat(fd)
+                if (info.st_dev, info.st_ino) != inode:
+                    # The uncertain bytes belong to the old inode, not this file.
+                    # Completion lookup will prove any retained rotated row below.
+                    del self._uncertain[path]
+                    return
+                remaining = info.st_size - offset
+                present = remaining >= len(line) and os.pread(fd, len(line), offset) == line
+                if not rolled_back and remaining and not present:
+                    raise OSError('record file has an uncertain row')
+                os.fsync(fd)
+                del self._uncertain[path]
+        except FileNotFoundError:
+            # A peer rotated away the destination while holding this flock.
+            del self._uncertain[path]
+
+    @contextlib.contextmanager
+    def _sequence(self, deadline):
+        # Publish reservations atomically across destinations/instances. Never
+        # hold this flock during row I/O: fallback stays independent of row sync.
+        # Retained rows recover the high-water mark even if a crash lost a newer
+        # counter rename. A reservation without a row may leave a harmless gap.
+        counter = self.path + '.sequence'
+        descriptor = None
+        try:
+            with self._flock(counter, deadline):
+                previous = 0
+                try:
+                    source = os.open(counter, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                except OSError:
+                    pass  # retained rows recover unreadable counter metadata
+                else:
+                    try:
+                        self._safe_sequence_file(source)
+                        try:
+                            raw = os.pread(source, 34, 0)
+                        except OSError:
+                            raw = b''
+                        if len(raw) == 33 and raw[-1:] == b'\n' and raw[:32].isdigit():
+                            previous = int(raw)
+                    finally:
+                        os.close(source)
+                for name in (self.path, self.path + '.1', self.path + '.refused', self.path + '.refused.1'):
+                    with _open_retained(name, skip_unsafe=True) as source:
+                        if source is None:
+                            continue  # unsafe main must still permit refusal persistence
+                        with os.fdopen(os.dup(source), 'rb') as rows:
+                            for line in rows:
+                                try:
+                                    row = json.loads(line) if line.endswith(b'\n') else None
+                                except (ValueError, UnicodeError, RecursionError):
+                                    continue
+                                value = row.get('_record_sequence') if isinstance(row, dict) else None
+                                if type(value) is int:
+                                    previous = max(previous, value)
+                sequence = max(previous + 1, time.monotonic_ns())
+                if sequence >= 10 ** 32:
+                    raise OSError('record sequence exhausted')
+                descriptor = os.open(counter + '.pending', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                self._safe_sequence_file(descriptor)
+                if os.fstat(descriptor).st_size > 33:
+                    raise OSError('invalid pending record sequence')
+                data = f'{sequence:032d}\n'.encode('ascii')
+                if os.pwrite(descriptor, data, 0) != len(data):
+                    raise OSError('short record sequence reservation')
+                os.fsync(descriptor)
+                os.replace(counter + '.pending', counter)
+                directory = os.open(os.path.dirname(self.path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+            yield sequence
+            # The row is already durable. Counter metadata is an optimization:
+            # retained rows recover its high-water mark if a crash loses it.
+            # A metadata error must not invalidate that row and duplicate audit.
+            with contextlib.suppress(OSError):
+                os.fsync(descriptor)
+                directory = os.open(os.path.dirname(self.path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+        finally:
+            if descriptor is not None:
+                with contextlib.suppress(OSError):
+                    os.close(descriptor)
+
+    @staticmethod
+    def _safe_sequence_file(descriptor):
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+            raise OSError('unsafe record sequence file')
+
+    def _persist(self, record, path, deadline):
+        identity = self._completion_id(record)
+        # Separate processes/instances share this flock across BOTH destinations.
+        # ID-less writes need only their destination lock, preserving fallback
+        # independence even when an ordinary main write is stuck in fsync.
+        transaction = self._flock(self.path + '.completion', deadline) if identity is not None else contextlib.nullcontext()
+        with transaction:
+            with self._flock(path, deadline):
+                self._reconcile(path)
+                if self._completion_present(identity):
+                    return
+                # An unresolved same-ID write on the other destination must be
+                # proved absent before fallback can create its replacement.
+                other = self.path + '.refused' if path == self.path else self.path
+                pending = self._uncertain.get(other)
+                if identity is not None and pending is not None and pending[2] == identity:
+                    with self._flock(other, deadline):
+                        self._reconcile(other)
+                with self._sequence(deadline) as sequence:
+                    record = {**record, '_record_sequence': sequence}
+                    line = (json.dumps(record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii')
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('record persistence deadline expired')
+                    self._append(path, line)
+
+    def _write(self, record: dict, *, deadline=None, completed=False) -> None:
+        deadline = time.monotonic() + 1 if deadline is None else deadline
+        if not self.lock.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise TimeoutError('record writer deadline expired')
+        acquired = False
+        try:
+            acquired = self._writer.acquire(timeout=max(0, deadline - time.monotonic()))
+            if not acquired:
+                raise TimeoutError('record writer deadline expired')
+            self._persist(record, self.path, deadline)
+        finally:
+            if acquired:
+                self._writer.release()
+            self.lock.release()
+
+    @staticmethod
+    def _refusal(record, completed=False):
+        reason = 'record limit invalid' if record.get('reason_code') == 'record_limit_invalid' else 'record lock deadline expired'
+        refusal = {**record, 'audit_required': True, 'record_error': reason}
+        if not completed:
+            refusal.update(decision='deny', reason=reason,
+                           original_reason=record.get('reason'))
+        return refusal
+
+    @staticmethod
+    def _stderr(record):
+        print(json.dumps(record, sort_keys=True), file=sys.stderr, flush=True)
+
+    def write_refusal(self, record, *, completed=False, deadline=None):
+        """Bound the caller's wait, including a filesystem stall in fallback.
+
+        A timed-out helper retains its destination/identity locks until I/O
+        returns. Completion retries therefore cannot insert around that helper.
+        At most one fallback helper per instance can be outstanding.
+        """
+        deadline = time.monotonic() + .25 if deadline is None else deadline
+        completed = self._completion_id(record) is not None
+        refusal = self._refusal(record, completed)
+        measured = {**refusal, '_record_sequence': 10 ** 32 - 1}
+        if len((json.dumps(measured, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii')) > self.max_bytes:
+            refusal = self._refusal(self._limit_record(record), completed=False)
+            completed = False
+        done, errors = threading.Event(), []
+        if not self._fallback_slots.acquire(timeout=max(0, deadline - time.monotonic())):
+            self._stderr(refusal)
+            raise TimeoutError('refusal worker deadline expired')
+
+        def persist():
+            acquired = False
+            try:
+                acquired = self._fallback_writer.acquire(timeout=max(0, deadline - time.monotonic()))
+                if not acquired:
+                    raise TimeoutError('refusal writer deadline expired')
+                self._persist(refusal, self.path + '.refused', deadline)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                if acquired:
+                    self._fallback_writer.release()
+                self._fallback_slots.release()
+                done.set()
+
+        try:
+            threading.Thread(target=persist, name='egress-refusal', daemon=True).start()
+        except Exception:
+            self._fallback_slots.release()
+            self._stderr(refusal)
+            raise
+        if not done.wait(max(0, deadline - time.monotonic())):
+            self._stderr(refusal)
+            raise TimeoutError('refusal persistence deadline expired')
+        if errors:
+            self._stderr(refusal)
+            raise errors[0]
+        return completed
+
+    def _check_record_size(self, line):
+        if len(line) > self.max_bytes:
+            raise RecordLimitError('record exceeds max_bytes')
+
     def _append(self, path, line):
+        self._check_record_size(line)
         try:
             info = os.lstat(path)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
@@ -359,44 +672,66 @@ class RecordLog:
             # prefix. Refuse under the same flock before rotation or append,
             # including for a new RecordLog instance in another process.
             if size:
-                tail = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-                try:
+                with _open_retained(path) as tail:
                     if os.pread(tail, 1, size - 1) != b'\n':
                         raise OSError('record file has an incomplete row')
-                finally:
-                    os.close(tail)
         except FileNotFoundError:
             size = 0
         if size and size + len(line) > self.max_bytes:
             os.replace(path, path + '.1')
             size = 0
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        appended = False
+        inode, bytes_written = None, 0
         try:
+            info = os.fstat(descriptor)
+            inode = (info.st_dev, info.st_ino)
             remaining = memoryview(line)
             while remaining:
                 written = os.write(descriptor, remaining)
                 if written <= 0:
                     raise OSError('record write made no progress')
+                bytes_written += written
                 remaining = remaining[written:]
+            os.fsync(descriptor)
+            appended = True
         except OSError:
-            # The caller still holds the writer/flock. Remove a failed prefix
-            # so the next successful append cannot be glued to an invalid row.
-            with contextlib.suppress(OSError):
-                os.ftruncate(descriptor, size)
+            # POSIX write errors and zero returns append no bytes. With no
+            # successful write there is no uncertain tail to reconcile, even
+            # if truncation would fail and a peer subsequently appends here.
+            if bytes_written:
+                self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), False, inode)
+                # The caller still holds the writer/flock. Remove a failed
+                # prefix so the next append cannot be glued to an invalid row.
+                with contextlib.suppress(OSError):
+                    os.ftruncate(descriptor, size)
+                    self._uncertain[path] = (size, line, json.loads(line).get('completion_id'), True, inode)
+                    # Prove rollback while still holding the destination flock.
+                    os.fsync(descriptor)
+                    del self._uncertain[path]
             raise
         finally:
-            os.close(descriptor)
+            if appended:
+                with contextlib.suppress(OSError):
+                    os.close(descriptor)
+            else:
+                os.close(descriptor)
         if path == self.path:
             self.size = size + len(line)
 
 
 def read_records(directory: str, run_id: Optional[str] = None) -> list:
-    """Every readable record, oldest first (the rotated file, then the current one)."""
+    """Readable rows in append-admission sequence, independent of directory order.
+
+    Legacy rows without a sequence retain deterministic destination/file/line order
+    before sequenced rows. The internal sequence is not part of the public row API.
+    """
     rows = []
     for name in (RECORD_FILE + ".refused.1", RECORD_FILE + ".refused", RECORD_FILE + ".1", RECORD_FILE):
         try:
-            with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as handle:
-                lines = handle.read().splitlines()
+            with _open_retained(os.path.join(directory, name)) as descriptor:
+                with os.fdopen(os.dup(descriptor), encoding="utf-8", errors="replace") as handle:
+                    lines = handle.read().splitlines()
         except OSError:
             continue
         for line in lines:
@@ -405,8 +740,10 @@ def read_records(directory: str, run_id: Optional[str] = None) -> list:
             except (ValueError, RecursionError):
                 continue
             if isinstance(row, dict) and (run_id is None or row.get("run") == run_id):
-                rows.append(row)
-    return rows
+                sequence = row.pop('_record_sequence', None)
+                key = (1, sequence) if type(sequence) is int else (0, len(rows))
+                rows.append((key, row))
+    return [row for _, row in sorted(rows, key=lambda item: item[0])]
 
 
 # ------------------------------------------------------------------------------------------------
@@ -513,18 +850,17 @@ class EgressProxy:
 
     # -- one connection
     def _record(self, run, client, host, port, decision, reason) -> bool:
+        record = {"time": _now(), "run": run, "client": _printable(client, 64), "host": _printable(host),
+                  "port": port, "decision": decision, "reason": reason}
         try:
-            self.log.write({"time": _now(), "run": run, "client": _printable(client, 64), "host": _printable(host),
-                            "port": port, "decision": decision, "reason": reason})
+            self.log.write(record, deadline=time.monotonic() + 1)
             return True
-        except TimeoutError:
-            try:
-                self.log.write_refusal({"time": _now(), "run": run, "client": _printable(client, 64),
-                    "host": _printable(host), "port": port, "decision": decision, "reason": reason})
-            except OSError:
-                pass  # the independent retry emitted the audit record to stderr
+        except OSError as exc:
+            if not getattr(exc, 'refusal_attempted', False):
+                self.log._stderr(self.log._refusal(record))
             return False
-        except OSError:
+        except Exception:
+            self.log._stderr(self.log._refusal(record))
             return False
 
     @staticmethod
@@ -654,7 +990,13 @@ def main(argv=None, out: Callable[[str], object] = print) -> int:
         return 0
     # PID 1 in the container: without a handler SIGTERM would be ignored.
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
-    proxy = EgressProxy(args.policy, args.records, listen=args.listen, port=args.port, max_bytes=args.max_bytes)
+    try:
+        proxy = EgressProxy(args.policy, args.records, listen=args.listen, port=args.port, max_bytes=args.max_bytes)
+    except RecordLimitError:
+        with contextlib.suppress(OSError):
+            RecordLog.refuse_limit(args.records)
+        out('record_limit_invalid')
+        return 2
     proxy.serve_forever()
     return 0
 

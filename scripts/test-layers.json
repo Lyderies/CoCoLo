@@ -1,5 +1,7 @@
 {
+ "codex:tests.test_g4_f2e_recovery_intent": "component",
  "root:test_publish_gate": "scenario",
+ "codex:tests.test_g4_f4e_scrub": "component",
  "codex:tests.test_prompt_stdin": "scenario",
  "codex:tests.test_cr1_reboot_clock": "scenario",
  "codex:tests.test_s17c_installed_catalogue": "unit",
@@ -69,6 +71,7 @@
  "codex:tests.test_b6_unattended_close": "scenario",
  "codex:tests.test_b7b_budgets": "scenario",
  "codex:tests.test_b7b_recovery": "component",
+ "codex:tests.test_rsv_p2_capacity_reasons": "component",
  "codex:tests.test_b7b_terminal": "scenario",
  "codex:tests.test_backup_installed_project": "scenario",
  "codex:tests.test_backup_reply_private": "scenario",
@@ -764,7 +767,7 @@
  "codex:tests.test_golive_git_owners": "scenario",
  "codex:tests.test_lane_restart_threads": "scenario",
  "codex:tests.test_golive_u21_checklist": "unit",
- "codex:tests.test_golive_u21_binding": "unit",
+ "codex:tests.test_golive_u21_binding": "scenario",
  "codex:tests.test_golive_proxy_transport": "scenario",
  "codex:tests.test_golive_imports": "component",
  "codex:tests.test_golive_helpers": "component",
@@ -790,5 +793,10 @@
  "codex:tests.test_review_step_stop_process": "scenario",
  "root:test_e2e_review_limits": "scenario",
  "codex:tests.test_contained_preparation": "scenario",
- "codex:tests.test_g4f6_owner": "scenario"
+ "codex:tests.test_g4f6_owner": "scenario",
+ "codex:tests.test_g4_e2_lock_order": "scenario",
+ "codex:tests.test_g4_f7a_observe_after": "scenario",
+ "codex:tests.test_g4_ruf3_dispatch_refusal": "unit",
+ "codex:tests.test_g4_f5_contained_init": "component",
+ "codex:tests.test_g4_e4a_proxy": "component"
 }

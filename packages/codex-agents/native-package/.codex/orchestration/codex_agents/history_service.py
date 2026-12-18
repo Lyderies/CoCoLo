@@ -464,6 +464,9 @@ class HistoryService:
                 from .project_holds_report import holds_report
                 self._history()
                 result = holds_report(self._store, runtime_digest=self._runtime)
+            elif request.operation == 'history.capacity_diagnostics':
+                from .project_capacity_diagnostics import capacity_diagnostics
+                result = capacity_diagnostics(self._history())
             elif request.operation == 'history.run_usage':
                 from .project_usage_report import service_run_usage
                 self._history()

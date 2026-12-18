@@ -148,7 +148,7 @@ from codex_agents.client_runtime import (  # noqa: E402
     RuntimeResultError, dispatch_codex_client,
     billing_probe_client, observe_provider_client, open_codex_client, orchestration_client, record_codex_result_client, status_client,
     HostOutcomeUnknown, _host_pair, operational_checks_client, record_operational_qa_client, learning_cycle_client,
-    provider_state_snapshot_client, routing_evidence_client, owner_learning_client, orchestration_report_client, orchestration_counts_client, run_usage_client, capacity_report_client, holds_report_client, runtime_hint_path,
+    provider_state_snapshot_client, routing_evidence_client, owner_learning_client, orchestration_report_client, orchestration_counts_client, run_usage_client, capacity_report_client, capacity_diagnostics_client, holds_report_client, runtime_hint_path,
     run_control_client, bridged_run_owner, abandon_bridged_run, stored_run_route,
 )
 from codex_agents.dispatch_api import DispatchError  # noqa: E402
@@ -2238,6 +2238,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    vm_sign_in = subparsers.add_parser('vm-sign-in', help='owner-only Linux VM provider sign-in and identity binding')
+    vm_sign_in.add_argument('--state-root', type=Path)
+    vm_sign_in.add_argument('provider', choices=('codex', 'claude'))
+    vm_sign_in.add_argument('name')
+
     client_parser = subparsers.add_parser("check-client", help="owner live client diagnostics; never widens reviewed ranges")
     client_parser.add_argument("--records", type=Path, default=BUNDLE_ROOT / ".orch" / "records")
     client_parser.add_argument("--deadline-ms", type=int, default=60000)
@@ -3002,7 +3007,7 @@ def _refuse_uncommitted_read_paths(project_root: Path, assignment: dict[str, Any
 
 
 # Owner commands outside PRIMARY_HOST_COMMANDS that still take a --state-root: an installed CLI serves only its default state.
-OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust"})
+OWNER_STATE_ROOT_COMMANDS = frozenset({"learning-update-check", "git-retrust", "vm-sign-in"})
 
 
 def _foreign_owner_state_root(args: argparse.Namespace) -> bool:
@@ -3059,6 +3064,10 @@ def main(args) -> int:
             args.policy = ORCHESTRATION_ROOT / "config" / (
                 "discovery-policy.json" if args.command == "inventory" else "routing-policy.json"
             )
+        if args.command == 'vm-sign-in':
+            from codex_agents.owner_vm_login import main as vm_sign_in_main
+            arguments = [] if args.state_root is None else ['--state-root', str(args.state_root)]
+            return vm_sign_in_main([*arguments, '--', args.provider, args.name])
         if args.command == 'git-retrust':
             from codex_agents.git_admission import retrust_workspace
             report = retrust_workspace(args.state_root or default_state_root(), args.workspace,
@@ -3433,6 +3442,14 @@ def main(args) -> int:
             holds = holds_report_client(args.state_root, args.project_root, host_client=label)
             for name in ('project_holds', 'result_custody', 'result_retirement_repairs', 'recovery_pending'):
                 report[name] = None if holds is None else holds[name]
+            diagnostics = capacity_diagnostics_client(args.state_root, args.project_root, host_client=label)
+            if diagnostics is not None:
+                report['capacity_diagnostics'] = {
+                    'admission_room': diagnostics['admission_room'],
+                    'result_blockers': diagnostics['result_blockers'],
+                }
+                if holds is not None:
+                    report['recovery_pending'] = {**report['recovery_pending'], 'runs': diagnostics['recovery_runs']}
             # S44a: where each provider's per-run usage is.
             report['run_usage'] = status_run_usage(run_usage_client(args.state_root, args.project_root, host_client=label))  # the service's reading; the client opens no database
             if holds is not None and holds['recovery_pending']['stale']:
@@ -5196,6 +5213,7 @@ def main(args) -> int:
         return 2
     except DispatchError as exc:
         error = "dispatch unavailable"
+        details = {}
         if exc.reason_code == "result_capacity_full":
             error = ("the project's result store is full: close finished orchestrations "
                      "(learning-close-orchestration), or wait for their results to pass their retention")
@@ -5203,11 +5221,17 @@ def main(args) -> int:
             error = ("the space for results is used up: running children reserve room, and finished results stay "
                      "until closed; wait for one, or close still-open finished orchestrations "
                      "(learning-close-orchestration); unattended closes wait for retention")
-        cause = {}
-        if exc.reason_code == "dispatch_unavailable":
+            try:
+                label = _host_client()
+            except HostClientUnknown:
+                label = OWNER_CLIENT
+            diagnostics = capacity_diagnostics_client(args.state_root, args.project_root, host_client=label)
+            if diagnostics is not None:
+                details = {name: diagnostics[name] for name in ('admission_room', 'result_blockers')}
+        elif exc.reason_code == "dispatch_unavailable":
             # D-CAP-1 (DCAP1-1): never without its cause, a fixed code plus a fixed detail identifier.
-            cause = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
-        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **cause})
+            details = {"cause": getattr(exc, "cause", None) or "unclassified", "detail": getattr(exc, "detail", None)}
+        _print({"ready": False, "error": error, "reason_code": exc.reason_code, **details})
         return 2
     except RuntimeResourceRefusal as exc:
         # S10 HM-6: no run was opened; the plain reason (folder, free and needed space, how to change the limit) is

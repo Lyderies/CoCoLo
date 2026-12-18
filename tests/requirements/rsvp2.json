@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/rsvp2/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "RSV-P2",
+   "source": "tests/requirements/rsvp2.json#RSV-P2",
+   "statement": "Learning-status identifies pending lost runs and their fixed settlement failure or skip reasons without exposing exception text or changing retries."
+  },
+  {
+   "id": "RSV-P5",
+   "source": "tests/requirements/rsvp2.json#RSV-P5",
+   "statement": "Learning-status uses admission's result counts to report admission room. It and busy dispatch refusals identify blocking runs by handle, hold state, request digest prefix and fixed reason. Retiring rows without a body are charged as in-flight."
+  },
+  {
+   "id": "RSV-P7",
+   "source": "tests/requirements/rsvp2.json#RSV-P7",
+   "statement": "After stopping the service, restart reports remaining needs_settlement and results_in_flight. Remaining reservations stay charged until the fresh service completes settlement."
+  }
+ ]
+}

@@ -43,11 +43,65 @@ from . import runner_records as orch_records
 _CONTAINED_CONSTRUCTION_OWNER = contextvars.ContextVar('contained_construction_owner', default=None)
 
 
+class _RunnerAuthorityLost(OSError):
+    """A failed owner observation must stop the run, not retry a provider."""
+
+
+def _runner_write(method):
+    """Serialize owner writes with release; retired or lost authority cannot write."""
+    @functools.wraps(method)
+    def write(self, *args, **kwargs):
+        with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            if getattr(self, '_checks_stopped', False) or getattr(self, '_authority_lost', False):
+                return None
+            if getattr(self, '_runner_lock_evidence', None) is not None:
+                try:
+                    self._observe_owner_lock()
+                except OSError as error:
+                    self._lose_contained_authority(error)
+                    if getattr(self, '_shutdown_requested', False):
+                        with self._custody_write_mutex:
+                            self._authority_lost = True
+                        return None  # cleanup still retires resources, without stale owner writes
+                    raise _RunnerAuthorityLost(str(error)) from error
+            return method(self, *args, **kwargs)
+    return write
+
+
+def _startup_write(method):
+    """Admit each startup mutation under the same mutex as retirement."""
+    @functools.wraps(method)
+    def write(self, *args, **kwargs):
+        with self._check_mutex:
+            self._require_contained_owner()
+            return method(self, *args, **kwargs)
+    return write
+
+
+def _acquire_record_lock(fd, cancelled=lambda: False):
+    """Bound external flock contention; shutdown can cancel without this mutex."""
+    deadline = time.monotonic() + 1.0
+    while not cancelled():
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(.01)
+        else:
+            if not cancelled():
+                return
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            break
+    raise BlockingIOError('runner record lock cancelled or deadline exceeded')
+
+
 def _require_contained_construction():
     owner = _CONTAINED_CONSTRUCTION_OWNER.get()
     if owner is None:
         raise OSError('ContainedTransport construction requires Runner.run on the owner-store runner holding its lock.')
-    owner._verify_contained_owner()
+    owner._require_contained_owner()
+    return owner
 
 
 class _RunnerLockEvidence:
@@ -286,7 +340,11 @@ class Runner:
         self._check_receipt = None
         self._checks_stopped = False
         self._shutdown_requested = False
+        self._authority_lost = False
         self._check_mutex = threading.RLock()
+        # Journal callbacks run on the custody tracker while holding its journal
+        # lock. They must never wait for the runner's construction/loop mutex.
+        self._custody_write_mutex = threading.RLock()
         self.registry, self.catalogue, self.lifetime = registry, catalogue, lifetime
         self._handoff_dispatch = False
         self._lifetime_retry_at = 0.0
@@ -323,6 +381,7 @@ class Runner:
         self.goal = None                # the attached goal engine (S36e); None keeps the runner exactly as before
         self._goal_triggers = []        # events that start an iteration: owner message, session start, unit finished ...
         self._goal_tick_at = 0.0
+        self._goal_decisions_pending = False
         self._goal_error = None
         self._handed_over = None        # context size of the session a hand-off just ended, for the owner's one line
         self._decisions_sig = None      # decisions.jsonl as last read for the goal (size, mtime, inode)
@@ -379,7 +438,21 @@ class Runner:
         self._child_exchange = exchange
         return exchange
 
+    def _cancel_dispatch_monitor(self):
+        """Queue owned cleanup independently of reader completion or further polling."""
+        pending = getattr(self, '_dispatch_monitor', None)
+        if pending is not None:
+            pending['cancel'].set()
+            if not pending.get('stop_requested'):
+                pending['stop_requested'] = True
+                # request_stop records custody synchronously and hands the attempt
+                # to the launcher's stop component, outside journal/policy locks.
+                with contextlib.suppress(Exception):
+                    pending['stop_future'] = pending['launcher'].request_stop(
+                        pending['result']['started'], 'cancel_requested')
+
     def close_child_exchange(self):
+        self._cancel_dispatch_monitor()
         exchange = getattr(self, '_child_exchange', None)
         if exchange is not None:
             exchange.close()
@@ -407,6 +480,19 @@ class Runner:
         All launch authority/paths come from the host. No generic/native launch callback.
         An uncertain start is never replayed; normal launcher custody owns reconciliation.
         """
+        pending = getattr(self, '_dispatch_monitor', None)
+        if pending is not None:
+            if self.dispatch_block() or getattr(self, '_child_exchange', None) is not pending['exchange']:
+                self._cancel_dispatch_monitor()
+            if not pending['done'].is_set():
+                return None
+            self._dispatch_monitor = None
+            if pending['error'] is not None:
+                raise pending['error']
+            if pending['cancel'].is_set():
+                from .container_launch import ContainerLaunchRefused
+                raise ContainerLaunchRefused('cancel_requested', 'The contained dispatch was cancelled.', may_exist=True)
+            return pending['result']
         why = self.dispatch_block()
         if why:
             return why
@@ -443,7 +529,40 @@ class Runner:
         provenance = exchange.take('dispatch')
         started = launcher.start_dispatch(bridge_run_id, adapter, request, workspace=workspace,
                                           run_tag=run_tag, deadline_ns=deadline_ns)
-        return {'provenance': provenance, 'started': started}
+        result = {'provenance': provenance, 'started': started}
+        if getattr(adapter, 'provider_id', None) == 'claude':
+            # One in-flight admission per runner; the control thread only polls.
+            # The worker owns follower cleanup and container refusal stops.
+            from .container_launch import ContainerLaunchRefused
+            pending = {'cancel': threading.Event(), 'done': threading.Event(),
+                       'exchange': exchange, 'result': result, 'launcher': launcher,
+                       'error': ContainerLaunchRefused('monitor_unavailable',
+                           'The contained Claude monitor is unavailable.', may_exist=True)}
+            self._dispatch_monitor = pending
+            def monitor():
+                from .container_launch import ContainerLaunchRefused
+                try:
+                    launcher.monitor_dispatch(started, adapter, request, workspace=workspace,
+                        deadline_ns=deadline_ns, cancel=pending['cancel'].is_set)
+                    pending['error'] = None
+                except ContainerLaunchRefused as error:
+                    pending['error'] = error
+                except Exception:
+                    with contextlib.suppress(Exception):
+                        launcher.request_stop(started, 'monitor_unavailable')
+                finally:
+                    pending['done'].set()
+            try:
+                threading.Thread(target=monitor, name='contained-init', daemon=True).start()
+            except Exception:
+                self._dispatch_monitor = None
+                with contextlib.suppress(Exception):
+                    launcher.request_stop(started, 'monitor_unavailable')
+                from .container_launch import ContainerLaunchRefused
+                raise ContainerLaunchRefused('monitor_unavailable',
+                    'The contained Claude monitor is unavailable.', may_exist=True) from None
+            return None
+        return result
 
     def weighted_usage(self, provider):
         return provider is not None and getattr(self.registry.resolve_provider(provider), 'runner_weighted_usage', False)
@@ -473,6 +592,7 @@ class Runner:
             return False
         return core.deliver_at_safe_point_to(send, in_flight={q[4:] for q in self._in_flight if q.startswith('api:')})
 
+    @_runner_write
     def publish_reports(self, orchestration, usage):
         path = self.core.dir / 'state.json'
         with orch_records.locked(self.core.dir, self.record_anchor):     # A4R-6: the lock itself never follows a link
@@ -493,6 +613,7 @@ class Runner:
         return self.ledger.offset
 
     # ---- logging and state -------------------------------------------------------------------
+    @_runner_write
     def log_event(self, kind, **kw):
         s = self.session
         rec = {"ts": datetime.fromtimestamp(self.clock()).isoformat(timespec="seconds"), "kind": kind,
@@ -512,6 +633,7 @@ class Runner:
         self.log_event(kind, message=message, **kw)
         self.display.on_alert(message)
 
+    @_runner_write
     def save_state(self):
         if self._refusal_lookup_failed:
             return
@@ -540,6 +662,7 @@ class Runner:
               "unfinished_groups": orch_proc.unfinished()}
         orch_records.atomic_write(self.state_dir / "state.json", st, durable=True,   # exclusive temp, fsync (r5)
                                   anchor=self.record_anchor)
+        return True  # explicit durable staging receipt; skipped writes return None
 
     def session_metered(self):
         return getattr(self.session.adapter, "metered", True)
@@ -567,6 +690,7 @@ class Runner:
         key = hashlib.sha256(str(project).encode()).hexdigest()
         return root / ('runner-refused-' + key)
 
+    @_runner_write
     def _persist_state_refusal(self):
         path = self._state_refusal_path(create=True)
         orch_records.atomic_write(path, b'refused\n', durable=True, confirm=True, anchor=path.parent)
@@ -652,6 +776,7 @@ class Runner:
             self.daily_wtokens = float(wt) if valid_wt else 0.0
         self.window = orch_codex_usage.sanitize_reading(d.get("window"))    # tied to its reset time, not to the date
 
+    @_runner_write
     def _record(self, fn, *a):
         """Records are best effort for the live loop: a disk error must not kill the orchestrator."""
         try:
@@ -741,23 +866,44 @@ class Runner:
         return getattr(self, '_owner_record_anchor', self.project)
 
     def _require_contained_owner(self):
-        self._verify_contained_owner()
+        try:
+            self._verify_contained_owner()
+        except OSError as error:
+            raise _RunnerAuthorityLost(str(error)) from error
+
+    def _lose_contained_authority(self, error):
+        # No persistent stop record: another runner may already own this store.
+        if not getattr(self, '_shutdown_requested', False):
+            with getattr(self, '_custody_write_mutex', contextlib.nullcontext()):
+                self._authority_lost = True
+            self._stop = self._stop or 'runner_authority_lost'
+            self.rc = 1
+            self.display.on_alert(str(error))
 
     def _verify_contained_owner(self):
         with self._check_mutex:
             store = getattr(self, '_contained_owner_store', None)
             evidence = getattr(self, '_runner_lock_evidence', None)
             fd = getattr(self, '_lock_fd', None)
-            if (store is None or store.root != self.state_dir
+            if (getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False)
+                    or store is None or store.root != self.state_dir
                     or getattr(self, '_owner_run_thread', None) != threading.get_ident()
                     or self.state_dir == self.project / '.orch'
                     or evidence is None or fd != evidence.fd):
                 raise OSError('A contained session requires an active owner-store runner holding its lock.')
-            info = os.fstat(fd)
-            held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
-            if evidence.identity != (info.st_dev, info.st_ino) or evidence.identity != (held.st_dev, held.st_ino):
-                raise OSError('The owner-store runner no longer holds the selected lock.')
-            evidence.verify()
+            self._observe_owner_lock()
+
+    def _observe_owner_lock(self):
+        """Observe current descriptor/inode ownership, also for serialized shutdown writers."""
+        evidence = self._runner_lock_evidence
+        fd = self._lock_fd
+        if evidence is None or fd != evidence.fd:
+            raise OSError('The owner-store runner no longer holds the selected lock.')
+        info = os.fstat(fd)
+        held = os.stat(self.state_dir / 'runner.lock', follow_symlinks=False)
+        if evidence.identity != (info.st_dev, info.st_ino) or evidence.identity != (held.st_dev, held.st_ino):
+            raise OSError('The owner-store runner no longer holds the selected lock.')
+        evidence.verify()
 
     def _open_runner_session(self, provider):
         # Factories only allocate inert, in-memory adapters: no reservation,
@@ -789,8 +935,10 @@ class Runner:
             else:
                 self._require_contained_owner()
             if isinstance(pending, ContainedTransport):
-                if (isinstance(current, ContainedTransport) and current.provider == provider
-                        and current.holds_writer_custody()):
+                successor = (isinstance(current, ContainedTransport) and current.provider == provider
+                             and current.holds_writer_custody())
+                self._require_contained_owner()
+                if successor:
                     pending.reserve_successor_writer(current)
                 else:
                     pending.reserve_writer()
@@ -806,9 +954,12 @@ class Runner:
             self._reserved_runner_adapter = None
             pending.release_writer()
 
+    @_runner_write
     def _lifetime_call(self, method, *args):
         """Hold dispatch on a transient outage, retrying with bounded backoff."""
         from .client_runtime import RuntimeOrchestrationError
+        if getattr(self, '_shutdown_requested', False):
+            return None
         if self.mono() < self._lifetime_retry_at:
             return None
         try:
@@ -828,6 +979,7 @@ class Runner:
                 elif method in ('capacity', 'checkpoint'):
                     from .adapters.contained_transport import ContainedTransport
                     if isinstance(self.session.adapter, ContainedTransport):
+                        self._require_contained_owner()
                         self.session.adapter.reserve_writer()
             except ContainerLaunchRefused as error:
                 self._release_pending_writer()
@@ -836,6 +988,9 @@ class Runner:
             result = getattr(self.lifetime, method)(*args)
             if method == 'handoff' and not result:
                 raise RuntimeOrchestrationError('handoff_not_committed')
+        except _RunnerAuthorityLost as error:
+            self._lose_contained_authority(error)
+            return None
         except (RuntimeOrchestrationError, OSError) as error:
             self._release_pending_writer()
             self._lifetime_retry_call = (method, args)
@@ -1108,11 +1263,13 @@ class Runner:
             return None
         return t
 
+    @_runner_write
     def _marker(self, name, text=""):
         """A4R-6: a control marker under the state folder is replaced atomically: never written through a link, never
         truncating a linked file, no folder below the project followed."""
         orch_records.atomic_write(self.state_dir / name, text, anchor=self.record_anchor)
 
+    @_runner_write
     def _unmark(self, name):
         orch_records.remove(self.state_dir / name, self.record_anchor)
 
@@ -1224,7 +1381,9 @@ class Runner:
                 self._goal_tick_at = now + GOAL_TICK_SECONDS
                 engine.tick()
                 ran = True
-            self._goal_decisions(engine, force=bool(changed) or ran)
+            self._goal_decisions_pending = self._goal_decisions_pending or bool(changed) or ran
+            self._goal_decisions(engine, force=self._goal_decisions_pending)
+            self._goal_decisions_pending = False
             self._goal_error = None
         except Exception as e:      # noqa: BLE001 - the goal loop must never take the orchestrator down with it
             if self._goal_error != type(e).__name__:
@@ -1252,7 +1411,7 @@ class Runner:
             return 0
         fd = orch_records.dir_fd(self.core.dir, self.record_anchor)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _acquire_record_lock(fd, self.stopping)
             try:                                # A4R-5: bounded, regular file only
                 raw = orch_records.read_bounded(path, GOAL_PROPOSALS_READ_MAX).decode("utf-8")
                 parsed = [orch_records.parse_json(line) for line in raw.splitlines()]
@@ -1303,7 +1462,7 @@ class Runner:
             return
         fd = orch_records.dir_fd(self.core.dir, self.record_anchor)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)      # the core's records-folder lock (core_api._records_lock)
+            _acquire_record_lock(fd, self.stopping)  # core records-folder lock
             rows = self._decision_rows(path)
             known = {r["id"] for r in rows}
             new = [q for q in data["questions"] if q.get("state", "open") == "open" and q["id"] not in known]
@@ -1312,7 +1471,7 @@ class Runner:
                        "ts": q.get("ts"), "source": "goal", "goal_id": goal["id"], "kind": q.get("kind")}
                 if q.get("options"):
                     row["options"] = [str(o)[:200] for o in q["options"][:10]]
-                self._append_decision(path, row, self.record_anchor)
+                self._append_decision(path, row, self.record_anchor, cancelled=self.stopping)
             if new:
                 info = path.stat()
                 sig = (info.st_size, info.st_mtime_ns, info.st_ino)
@@ -1353,12 +1512,12 @@ class Runner:
         return list(merged.values())
 
     @staticmethod
-    def _append_decision(path, row, anchor=None):
+    def _append_decision(path, row, anchor=None, *, cancelled=lambda: False):
         """One whole line in one O_APPEND write under the file's own flock (the core's append protocol); A4R-6: never
         through a link, into a special, foreign or hard-linked file."""
         fd = orch_records.open_append(path, anchor)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _acquire_record_lock(fd, cancelled)
             os.write(fd, (json.dumps(row, separators=(",", ":")) + "\n").encode())
             os.fsync(fd)
         finally:
@@ -1379,8 +1538,12 @@ class Runner:
     # ---- control -----------------------------------------------------------------------------
     def request_stop(self, reason="stop"):
         self._stop = self._stop or reason
+        self.close_child_exchange()
 
     def stopping(self):
+        if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
+            self.close_child_exchange()
+            return True
         if self._stop is None and (self.state_dir / "STOP").exists():
             self._stop = "stop_file"
         if self._stop is not None:
@@ -1456,6 +1619,7 @@ class Runner:
         self.inbox_offset += pos
         return out
 
+    @_runner_write
     def drain_inbox(self):
         saved_inbox = self.inbox_offset
         msgs = self._read_inbox()
@@ -1475,7 +1639,8 @@ class Runner:
         for m in msgs:
             self._stage(m)
         if self._to_record or self.ledger.dirty or self.inbox_offset != saved_inbox:
-            self.save_state()      # offsets, held messages, questions and pending acknowledgements, together
+            if self.save_state() is not True:  # offsets, work and pending acknowledgements, together
+                return  # a skipped write cannot authorize acknowledgements or clear dirty
             self.ledger.dirty = False                                   # only once that save has succeeded
         todo, self._to_record = self._to_record, []
         for qid, m, unit, raw in todo:                                  # the records follow the saved state
@@ -1507,7 +1672,10 @@ class Runner:
         # core's folder flock, as core_api._records_lock takes it), the identity check and every write go through it.
         fd = orch_records.dir_fd(self.state_dir, self.record_anchor, create=False)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                _acquire_record_lock(fd, self.stopping)
+            except BlockingIOError:
+                return  # leave the prefix intact for a later pass
             stream = retire_prefix(fd, 'inbox.jsonl', self.inbox_offset, self.inbox_stream)
             if stream is None:
                 return
@@ -1577,11 +1745,20 @@ class Runner:
                 self._stage(text, c["unit_id"], c.get("text") if c.get("action") == "message" else text)
         self.ledger.read(handle)
 
+    @_runner_write
     def flush_acks(self):
         """Write decided acknowledgements; one that cannot be written stays pending (and saved) for the next try."""
+        if self.ledger.dirty:
+            return
         pend = self.ledger.pending
         left = pend
         for i, a in enumerate(pend):
+            if getattr(self, '_runner_lock_evidence', None) is not None:
+                try:
+                    self._observe_owner_lock()
+                except OSError as error:
+                    self._lose_contained_authority(error)
+                    raise _RunnerAuthorityLost(str(error)) from error
             try:
                 self.core.ack({"command_id": a["command_id"], "action": a.get("action"), "unit_id": a.get("unit_id")},
                               a.get("state"), a.get("reason"))
@@ -1601,6 +1778,7 @@ class Runner:
             if self.paused():
                 return "refused", "It is already paused.", None
             self._marker("PAUSE", "paused by owner")
+            self._cancel_dispatch_monitor()
             return "done", "Paused. Nothing is sent until you resume.", None
         if a == "resume":
             if not self.paused():
@@ -1654,6 +1832,13 @@ class Runner:
         if (getattr(self, '_shutdown_requested', False)
                 or getattr(self, '_checks_stopped', False) or self.stopping()):
             return "stopping"
+        from .adapters.contained_transport import ContainedTransport
+        if isinstance(self.session.adapter, ContainedTransport):
+            try:
+                self._require_contained_owner()
+            except _RunnerAuthorityLost as error:
+                self._lose_contained_authority(error)
+                return 'stopping'
         if self._lifetime_failures:
             return 'project_service_unavailable'
         if self._pending_handoff is not None:
@@ -1669,10 +1854,12 @@ class Runner:
     def dispatch_block(self):
         """The gate plus the session's own budget block (RT-19 plan window, unreadable Codex usage)."""
         why = self._gate()
+        if not why:
+            blk = getattr(self.session.adapter, "blocked", None)
+            why = blk.get("reason", "blocked") if isinstance(blk, dict) else None
         if why:
-            return why
-        blk = getattr(self.session.adapter, "blocked", None)
-        return blk.get("reason", "blocked") if isinstance(blk, dict) else None
+            self._cancel_dispatch_monitor()
+        return why
 
     def flush_held(self):
         """Send held messages in order; stops at the first failure and keeps the rest held.
@@ -1712,12 +1899,17 @@ class Runner:
         with getattr(self, '_check_mutex', contextlib.nullcontext()):
             if getattr(self, '_shutdown_requested', False) or getattr(self, '_checks_stopped', False):
                 return False
-            return self._begin_session(provider, model, effort, first_text,
-                                       contained_predecessor=contained_predecessor)
+            try:
+                return self._begin_session(provider, model, effort, first_text,
+                                           contained_predecessor=contained_predecessor)
+            except _RunnerAuthorityLost as error:
+                self._lose_contained_authority(error)
+                return False
 
     def _begin_session(self, provider, model, effort, first_text, *, contained_predecessor=None):
         """True when started. The first message is sent now, or on resume when paused (owner F5: a session may
         start while paused, but nothing is sent to it until resume)."""
+        from .adapters.contained_transport import ContainedTransport
         pol = self.policy
         if self.stopping():
             self._release_pending_writer()
@@ -1790,10 +1982,16 @@ class Runner:
                     s.adapter.reserve_writer()  # result protection precedes launch bookkeeping too
             s.adapter.gate = self._gate         # queued work is dispatched only through the same gate (r5)
             self._start_launch_record()
+            if isinstance(s.adapter, ContainedTransport):
+                self._require_contained_owner()
             s.adapter.start(model, effort, self.project)
             if not self.paused():
                 self.send_first(raise_errors=True)
         except (NotImplementedError, OSError, KeyError, ValueError, subprocess.SubprocessError) as e:
+            if isinstance(e, _RunnerAuthorityLost):
+                raise
+            if isinstance(s.adapter, ContainedTransport):
+                self._require_contained_owner()
             self._release_pending_writer()
             from .child_launch import CodexPersonalInstructionsRefused
             if isinstance(e, CodexPersonalInstructionsRefused):
@@ -1838,6 +2036,7 @@ class Runner:
         return spiral_records.launch_block(self.core.dir, now, provider, self.spiral_limits(), live,
                                            seal_root=self._settings_root)
 
+    @_startup_write
     def _close_orphan_launches(self):
         """MED-2: this runner holds the project's runner lock, so an open interval of another runner process is a
         crash leftover. It is closed at that runner's last recorded state (its crash record), or at its start."""
@@ -1863,6 +2062,7 @@ class Runner:
         if closed:
             self.log_event('launch_orphans_closed', count=closed)
 
+    @_runner_write
     def _start_launch_record(self):
         """Publish intent before the adapter can start; a failed publication prevents launch."""
         from . import spiral_records
@@ -1887,6 +2087,7 @@ class Runner:
             raise ValueError('launch record cannot be written safely') from None
         self._spiral_launch = launch
 
+    @_runner_write
     def _end_launch_record(self):
         from . import spiral_records
         from .health_spiral_drift import InputInvalid
@@ -2179,6 +2380,7 @@ class Runner:
         orch_proc.restore(data, legacy)
         orch_proc.set_journal(self._write_custody)
 
+    @_startup_write
     def _keep_unreadable_custody(self):
         """A4-T fix round 2: an unreadable custody.json is copied byte for byte (owner-only, never through a link)
         before the runner's own record replaces it, so the evidence of an earlier session's processes is kept."""
@@ -2210,9 +2412,12 @@ class Runner:
     def _write_custody(self, snapshot):
         # Write uncertainty first. A crash during replacement keeps an explicit hold,
         # including when the previous snapshot was empty or boot identity is unavailable.
-        orch_records.atomic_write(self.state_dir / "custody.json", {**snapshot, "pending": True},
-                                  durable=True, anchor=self.record_anchor)
-        orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.record_anchor)
+        with getattr(self, '_custody_write_mutex', contextlib.nullcontext()):
+            if getattr(self, '_checks_stopped', False) or getattr(self, '_authority_lost', False):
+                return
+            orch_records.atomic_write(self.state_dir / "custody.json", {**snapshot, "pending": True},
+                                      durable=True, anchor=self.record_anchor)
+            orch_records.atomic_write(self.state_dir / "custody.json", snapshot, durable=True, anchor=self.record_anchor)
 
     def _earlier_sessions_ended(self):
         """A4T-2: before any session starts, every recorded process of an earlier runner's sessions is stopped by
@@ -2769,6 +2974,9 @@ class Runner:
                                 self._prepare_runner_writer(selected_provider)
                                 if self._lifetime_call('start') is not None:
                                     break
+                    except _RunnerAuthorityLost as error:
+                        self._lose_contained_authority(error)
+                        return self.rc
                     except (OSError, ValueError, ContainerLaunchRefused) as error:
                         self.display.on_alert(str(error))
                         return 1
@@ -2806,6 +3014,8 @@ class Runner:
             if not self.begin_session(provider, model, effort, first):
                 self.failed_start(provider, model, effort, first)
             self.loop()
+        except _RunnerAuthorityLost as error:
+            self._lose_contained_authority(error)
         except (OSError, ValueError, StateError):
             if not self._refusal_lookup_failed:
                 raise
@@ -2857,56 +3067,59 @@ class Runner:
     def loop(self):
         pol = self.policy
         while not self.stopping():
-            if self._pending_handoff is not None and not self.evaluate():
-                break
-            if self.lifetime is not None and self._lifetime_failures:
-                method, args = self._lifetime_retry_call
-                recovered = self._lifetime_call(method, *args)
-                if method == 'handoff' and recovered and self._pending_handoff is not None:
-                    self._handoff_committed = True
-            if self._pending_handoff is not None and not self._lifetime_failures:
-                if not self._handoff_committed:
-                    self._handoff_committed = bool(self._lifetime_call(
-                        'handoff', self._pending_handoff[3], self.records.state()))
-                if (self._handoff_committed and not self.paused() and self.safe_point()[0]
-                        and not self._handoff_capped()):
-                    self._finish_handoff(self._pending_handoff)
-                    if not self.start_next():
-                        break
-            self.drain_inbox()
-            self.goal_step()
-            self.deliver_safe_point()
-            if self.session_dead_pending:
-                self.session_dead_pending = False
-                if not self.session_died():
+            with self._check_mutex:
+                if self.stopping():
                     break
-                continue
-            if self._deferred is not None:      # a Codex start waits for the plan window to reset
-                if not self.deferred_tick():
+                if self._pending_handoff is not None and not self.evaluate():
                     break
-                continue
-            s = self.session
-            ev = s.adapter.poll(0.2) if s.adapter else None
-            if ev is not None:
-                if ev.get("type") == "_eof":
+                if self.lifetime is not None and self._lifetime_failures:
+                    method, args = self._lifetime_retry_call
+                    recovered = self._lifetime_call(method, *args)
+                    if method == 'handoff' and recovered and self._pending_handoff is not None:
+                        self._handoff_committed = True
+                if self._pending_handoff is not None and not self._lifetime_failures:
+                    if not self._handoff_committed:
+                        self._handoff_committed = bool(self._lifetime_call(
+                            'handoff', self._pending_handoff[3], self.records.state()))
+                    if (self._handoff_committed and not self.paused() and self.safe_point()[0]
+                            and not self._handoff_capped()):
+                        self._finish_handoff(self._pending_handoff)
+                        if not self.start_next():
+                            break
+                self.drain_inbox()
+                self.goal_step()
+                self.deliver_safe_point()
+                if self.session_dead_pending:
+                    self.session_dead_pending = False
                     if not self.session_died():
                         break
                     continue
-                self.feed(ev)
-                if ev.get("type") == "result" and self._stop_after_first:
-                    self.stop_run("stop_after_handoffs", 0)
+                if self._deferred is not None:      # a Codex start waits for the plan window to reset
+                    if not self.deferred_tick():
+                        break
+                    continue
+                s = self.session
+                ev = s.adapter.poll(0.2) if s.adapter else None
+                if ev is not None:
+                    if ev.get("type") == "_eof":
+                        if not self.session_died():
+                            break
+                        continue
+                    self.feed(ev)
+                    if ev.get("type") == "result" and self._stop_after_first:
+                        self.stop_run("stop_after_handoffs", 0)
+                        break
+                if self.stopping():
                     break
-            if self.stopping():
-                break
-            if self.clock() - self._last_eval >= 0.5 or (ev and ev.get("type") == "result"):
-                self._last_eval = self.clock()
-                self.check_alerts()
-                if not self.evaluate():
-                    break
-            if (s.responses == 0 and s.proc_alive() and s.first_sent is not None
-                    and self.clock() - s.first_sent > pol["start_timeout_s"]):
-                if not self.session_died(wait=(1, 5, 5, 5)):     # closed through A4R-3, never just abandoned
-                    break
+                if self.clock() - self._last_eval >= 0.5 or (ev and ev.get("type") == "result"):
+                    self._last_eval = self.clock()
+                    self.check_alerts()
+                    if not self.evaluate():
+                        break
+                if (s.responses == 0 and s.proc_alive() and s.first_sent is not None
+                        and self.clock() - s.first_sent > pol["start_timeout_s"]):
+                    if not self.session_died(wait=(1, 5, 5, 5)):     # closed through A4R-3, never just abandoned
+                        break
 
     STOP_INFO = {
         "console": ("owner", "owner_stop", "You asked CoCoLo to stop."),
@@ -2941,9 +3154,12 @@ class Runner:
 
     def _retire_check_authority(self):
         # The release caller holds the same mutex as verification and construction.
-        self._contained_owner_store = None
-        self._owner_run_thread = None
-        self._checks_stopped = True
+        # Drain any in-flight custody write and fence later callbacks before
+        # releasing authority. Never acquire the journal lock under this mutex.
+        with getattr(self, '_custody_write_mutex', contextlib.nullcontext()):
+            self._contained_owner_store = None
+            self._owner_run_thread = None
+            self._checks_stopped = True
         if getattr(self, "_check_receipt", None) is not None:
             orch_proc.retry_unfinished()
             if orch_proc.outstanding():
@@ -2971,6 +3187,8 @@ class Runner:
                 return None
 
         with getattr(self, '_check_mutex', contextlib.nullcontext()):
+            if getattr(self, '_checks_stopped', False) and getattr(self, '_lock_fd', None) is None:
+                return
             try:
                 self._shutdown_sessions(attempt)
             finally:

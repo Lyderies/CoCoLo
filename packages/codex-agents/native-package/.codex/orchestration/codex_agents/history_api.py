@@ -47,7 +47,7 @@ HISTORY_OPERATIONS = frozenset({
     "history.commit_qa", "history.qa_details", "history.open_scope", "history.worker_input",
     "history.learning_cycle", "history.learning_report", "history.routing_evidence",
     "history.learning_feedback", "history.learning_review_case", "history.learning_evaluation", "history.learning_routing", "history.orchestration_report",
-    "history.capacity_report", "history.holds_report",
+    "history.capacity_report", "history.holds_report", "history.capacity_diagnostics",
     # T7 S2 (L14.1): this project's orchestrations by state, for learning-status (the store holds them, not the ledger).
     "history.orchestration_counts",
     # S44a: the last days' child runs per provider, whether they reported usage, for learning-status.
@@ -59,7 +59,7 @@ HISTORY_OPERATIONS = frozenset({
     "history.stored_route",
 })
 # Replies that may carry more than the ordinary metadata reply.
-LARGE_REPLY_OPERATIONS = frozenset({"history.learning_routing", "history.learning_evaluation", "history.read_record", "history.qa_details", "history.worker_input",
+LARGE_REPLY_OPERATIONS = frozenset({"history.capacity_diagnostics", "history.learning_routing", "history.learning_evaluation", "history.read_record", "history.qa_details", "history.worker_input",
                                     "history.orchestration_report",
                                     "history.learning_report", "history.stored_route"})
 LEARNING_CYCLE_STATES = frozenset({"pending", "ready", "failed"})
@@ -178,6 +178,9 @@ def _validate_request(request: HistoryRequest) -> None:
             raise HistoryError('history_invalid_request')
     elif operation == 'history.holds_report':
         if not _closed(payload, set()) or request.request_id != 'holds':
+            raise HistoryError('history_invalid_request')
+    elif operation == 'history.capacity_diagnostics':
+        if not _closed(payload, set()) or request.request_id != 'capacity-diagnostics':
             raise HistoryError('history_invalid_request')
     elif operation == 'history.capacity_report':
         if not _closed(payload, set()) or request.request_id != 'capacity':
@@ -427,6 +430,9 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
     elif operation == 'history.holds_report':
         from .holds_report_contracts import checked_holds_report
         checked_holds_report(result)
+    elif operation == 'history.capacity_diagnostics':
+        from .capacity_diagnostics_contracts import checked_capacity_diagnostics
+        checked_capacity_diagnostics(result)
     elif operation == 'history.run_usage':
         from .project_usage_report import checked_run_usage
         checked_run_usage(result)
@@ -766,6 +772,10 @@ class HistoryClient:
     def holds_report(self) -> dict:
         """This project's holds, custody and plain retirement repairs (B7a)."""
         return self._call('history.holds_report', 'holds', {})
+
+    def capacity_diagnostics(self) -> dict:
+        """Admission room and fixed-code reasons for pending recovery and capacity blockers."""
+        return self._call('history.capacity_diagnostics', 'capacity-diagnostics', {})
 
     def takeover_report(self, run_handle=None) -> dict:
         return self._call('history.takeover_report', 'takeover', {} if run_handle is None else {'run_handle': run_handle})

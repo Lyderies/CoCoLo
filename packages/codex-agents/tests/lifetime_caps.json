@@ -4521,13 +4521,13 @@
    "test": "test_h4_union_bound_refuses_output"
   },
   "result_scrubbing.py::_refresh": {
-   "checks": 5,
+   "checks": 4,
    "kind": "validation",
-   "ends": "All known credentials include base64 coverage: values below eight characters use canonical token decoding and bounded sextet context; values of eight or more characters use exact bit-aligned encoded forms. Raw short credentials keep whole-token boundaries; no minimum-length exclusion applies to base64. Protected fields and keys refuse canonical encoded known credentials of every length; raw protected-field matching retains its existing eight-character threshold.",
+   "ends": "All known credentials include base64 coverage: values below eight characters use canonical token decoding and bounded sextet context; values of eight or more characters use exact bit-aligned encoded forms. Raw short credentials keep whole-token boundaries; no minimum-length exclusion applies to base64. Protected fields and keys refuse raw and canonical encoded known credentials of every length, including one character.",
    "test": "test_f4_short_proxy_password"
   },
   "result_scrubbing.py::_resolve": {
-   "checks": 3,
+   "checks": 2,
    "kind": "count",
    "ends": "Unfinished prefixes of 8 or more characters are redacted at item/stream termination. Auth tails before and after a complete match retain fewer than 16 ambiguous trailing dots; at 16 they refuse plainly without deleting punctuation. Continuation and carry end at item/stream close or refusal.",
    "test": "test_e4_dot_carry_is_bounded_and_never_leaks_continuation"
@@ -4721,6 +4721,68 @@
   "contained_custody.py::_removal_target": {
    "checks": 1,
    "ends": "N094 G3: read-only staging recovery scans at most the entry budget per attempt, then retains private custody; no persistent lifetime quota.",
+   "kind": "read_only"
+  },
+  "contained_custody.py::_remember_rejection": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "G4A1-AB12: 64 identities bound durable quarantine evidence within the 8192-byte record; no eviction or reset authorizes deletion. Saturation retains custody for explicit adjudication; terminal private cleanup removes the record.",
+   "test": "test_rejection_saturation_retains_custody_before_shared_access"
+  },
+  "contained_custody.py::remove_contained_run": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "G4A1-AB12: saturated durable evidence forbids shared access on every retry. It never evicts a rejection; explicit adjudication is required.",
+   "test": "test_rejection_saturation_retains_custody_before_shared_access"
+  },
+  "contained_custody.py::_verify_removal_evidence": {
+   "checks": 2,
+   "kind": "read_only",
+   "ends": "G4A1-AB13: depth and entry bounds limit each read-only evidence preflight; a fresh per-attempt budget never authorizes incomplete deletion."
+  },
+  "contained_custody.py::_reclaim_empty_run_staging": {
+   "checks": 1,
+   "kind": "precondition",
+   "ends": "G4A1-AB12: bound one complete parent scan before any empty staging reclamation; exceeding it retains custody. This is per-attempt work, never an accumulating quota."
+  },
+  "result_scrubbing.py::_hold_auth_whitespace": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Unresolved auth separator state belongs to one stream; resolving, closing, finishing or refusing clears it. It is bounded by MAX_SECRET_BYTES, independently of frame count.",
+   "test": "test_f4d_round2_whitespace_auth_work_and_release"
+  },
+  "adapters/claude.py::feed": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most four exact UI invalidation frames may precede init. The fifth stops the container; the counter is per-stream and discarded with the fence. A fresh valid stream proceeds.",
+   "test": "test_pre_init_ui_limit_and_fresh_valid_stream"
+  },
+  "egress_proxy.py::_limit_record": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "G4E4A-3: refusal summaries retain at most four 32-character printable routing fields and an exact completion identity only if its JSON representation fits 256 bytes; oversized identities are omitted without acknowledging completion. Each summary fits the minimum 1024-byte rotating log.",
+   "test": "test_limit_refusal_is_bounded_with_escaped_fields_and_never_truncates_identity"
+  },
+  "egress_proxy.py::write_refusal": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "G4E4A-3: measure the full audit envelope with a maximum-width sequence; oversized refusals become fixed bounded named summaries before persistence. Current and rotated destinations remain bounded by max_bytes.",
+   "test": "test_main_timeout_refusal_overflow_is_bounded_and_durable"
+  },
+  "egress_proxy.py::_check_record_size": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "G4E4A-3/5: each serialized row must fit max_bytes before append or rotation; oversized input refuses once and later bounded writes recover. Current and rotated files each remain bounded by max_bytes.",
+   "test": "test_oversized_record_refuses_once_and_next_record_recovers"
+  },
+  "capacity_diagnostics_contracts.py::checked_capacity_diagnostics": {
+   "checks": 1,
+   "ends": "Each diagnostic reply independently validates both run lists.",
+   "kind": "validation"
+  },
+  "project_capacity_diagnostics.py::_blockers": {
+   "checks": 1,
+   "ends": "A bounded read of charged reservations and the verified lease identities supplied by the admission count, for one diagnostic reply.",
    "kind": "read_only"
   }
  }

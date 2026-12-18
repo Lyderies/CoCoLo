@@ -318,9 +318,16 @@ class RecordTests(LocalProxyCase):
                        "host": f"host{number}.example", "port": 443, "decision": "deny", "reason": "not allowed"})
         files = sorted(os.listdir(self.records))
         lock_name = ep.RECORD_FILE + ".lock"
-        record_files = [name for name in files if name != lock_name]
+        sequence_name = ep.RECORD_FILE + ".sequence"
+        metadata = {lock_name: 0, sequence_name: 33, sequence_name + ".lock": 0}
+        record_files = [name for name in files if name not in metadata]
         self.assertEqual([ep.RECORD_FILE, ep.RECORD_FILE + ".1"], record_files)
-        self.assertEqual([lock_name], [name for name in files if name not in record_files])
+        self.assertEqual(sorted(metadata), [name for name in files if name not in record_files])
+        for name, size in metadata.items():
+            path = Path(self.records, name)
+            self.assertEqual(size, path.stat().st_size)
+            self.assertEqual(0, path.stat().st_mode & 0o022)
+        self.assertFalse(Path(self.records, sequence_name + ".pending").exists())
         lock_path = Path(self.records, lock_name)
         self.assertEqual(b"", lock_path.read_bytes())
         self.assertEqual(0, lock_path.stat().st_mode & 0o022)

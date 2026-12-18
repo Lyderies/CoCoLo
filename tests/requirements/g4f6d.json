@@ -1,0 +1,8 @@
+{
+ "requirements": [
+  {"id": "H-G4F6-1", "statement": "D1879: current runner.lock authority after launch bookkeeping and before launch and every later send; loss is a controlled stop. docs/requirements/g4f6d/REQUIREMENTS.md."},
+  {"id": "H-G4F6-2", "statement": "D1879: shutdown intent stops retries and cleanup cannot persist after authority release. docs/requirements/g4f6d/REQUIREMENTS.md."},
+  {"id": "H-G4F6-3", "statement": "D1879: fresh Codex construction owner-check OSError is controlled authority loss before further owner writes. docs/requirements/g4f6d/REQUIREMENTS.md."},
+  {"id": "H-G4F6-4", "statement": "D1879: shutdown during writer preparation must not reserve a writer. docs/requirements/g4f6d/REQUIREMENTS.md."}
+ ]
+}

@@ -265,6 +265,9 @@ def client_environment(environ: Mapping[str, str], tmpdir: Path) -> dict[str, st
 def stop_process_group(process: Any) -> None:
     """Kill a child started with `start_new_session` and its whole group, then reap it."""
 
+    if callable(getattr(type(process), 'anchored_cleanup', None)):
+        process.anchored_cleanup()
+        return
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError, OSError):

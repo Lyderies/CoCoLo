@@ -1,5 +1,7 @@
 {
+ "codex:tests.test_g4_f2e_recovery_intent": "integration",
  "root:test_publish_gate": "integration",
+ "codex:tests.test_g4_f4e_scrub": "integration",
  "codex:tests.test_prompt_stdin": "integration",
  "codex:tests.test_cr1_reboot_clock": "integration",
  "codex:tests.test_s17c_installed_catalogue": "unit",
@@ -69,6 +71,7 @@
  "codex:tests.test_b6_unattended_close": "integration",
  "codex:tests.test_b7b_budgets": "integration",
  "codex:tests.test_b7b_recovery": "integration",
+ "codex:tests.test_rsv_p2_capacity_reasons": "integration",
  "codex:tests.test_b7b_terminal": "integration",
  "codex:tests.test_backup_installed_project": "integration",
  "codex:tests.test_backup_reply_private": "integration",
@@ -764,7 +767,7 @@
  "codex:tests.test_golive_git_owners": "integration",
  "codex:tests.test_lane_restart_threads": "integration",
  "codex:tests.test_golive_u21_checklist": "unit",
- "codex:tests.test_golive_u21_binding": "unit",
+ "codex:tests.test_golive_u21_binding": "integration",
  "codex:tests.test_golive_proxy_transport": "integration",
  "codex:tests.test_golive_imports": "integration",
  "codex:tests.test_golive_helpers": "integration",
@@ -790,5 +793,10 @@
  "codex:tests.test_review_step_stop_process": "integration",
  "root:test_e2e_review_limits": "e2e",
  "codex:tests.test_contained_preparation": "integration",
- "codex:tests.test_g4f6_owner": "integration"
+ "codex:tests.test_g4f6_owner": "integration",
+ "codex:tests.test_g4_e2_lock_order": "integration",
+ "codex:tests.test_g4_f7a_observe_after": "integration",
+ "codex:tests.test_g4_ruf3_dispatch_refusal": "unit",
+ "codex:tests.test_g4_f5_contained_init": "integration",
+ "codex:tests.test_g4_e4a_proxy": "integration"
 }

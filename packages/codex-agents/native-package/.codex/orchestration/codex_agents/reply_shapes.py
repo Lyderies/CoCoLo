@@ -164,6 +164,7 @@ REPLY_FIELDS = {'history.takeover_report': {'optional': [], 'required': ['record
                                           'record_id',
                                           'result_digest']},
  'history.holds_report': {'optional': [], 'required': ['project_holds', 'recovery_pending', 'result_custody', 'result_retirement_repairs']},
+ 'history.capacity_diagnostics': {'optional': [], 'required': ['admission_room', 'recovery_runs', 'result_blockers']},
  'history.run_usage': {'optional': ['partial_reason'], 'required': ['child_runs', 'primary_session', 'truncated', 'window_days']},
  'history.orchestration_counts': {'optional': [], 'required': ['active', 'closed', 'paused']},
  'history.issue_qa_checks': {'optional': [],

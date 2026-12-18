@@ -3,6 +3,9 @@ import base64
 import json
 import os
 import shutil
+import ast
+import inspect
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -35,6 +38,63 @@ def forms(secret):
     return out
 
 
+class StringWork:
+    """Count evaluated string slices, irrespective of spelling or source line."""
+    def __init__(self, function):
+        self.filename = inspect.getsourcefile(function)
+        tree = ast.parse(Path(self.filename).read_text())
+        self.slices = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
+                # Read-only expressions only; never re-execute a production call.
+                calls = [part for part in ast.walk(node) if isinstance(part, ast.Call)]
+                if any(not (isinstance(call.func, ast.Name) and call.func.id == 'len'
+                            or isinstance(call.func, ast.Attribute)
+                            and call.func.attr in ('start', 'end')
+                            and isinstance(call.func.value, ast.Name)) for call in calls):
+                    continue
+                self.slices.setdefault(node.lineno, []).append(
+                    compile(ast.Expression(node), '<slice-counter>', 'eval'))
+        self.copied = 0
+
+    def trace(self, frame, event, arg):
+        if event == 'line' and frame.f_code.co_filename == self.filename:
+            for expression in self.slices.get(frame.f_lineno, ()):
+                try:
+                    value = eval(expression, frame.f_globals, frame.f_locals)
+                except (NameError, KeyError, IndexError, TypeError, AttributeError):
+                    continue
+                if isinstance(value, str):
+                    self.copied += len(value)
+        return self.trace
+
+    def __enter__(self):
+        self.previous = sys.gettrace()
+        sys.settrace(self.trace)
+        return self
+
+    def __exit__(self, *args):
+        sys.settrace(self.previous)
+
+
+class VisitedDict(dict):
+    def __init__(self, values):
+        super().__init__(values)
+        self.visits = 0
+
+    def keys(self):
+        self.visits += len(self)
+        return super().keys()
+
+    def values(self):
+        self.visits += len(self)
+        return super().values()
+
+    def __iter__(self):
+        self.visits += len(self)
+        return super().__iter__()
+
+
 @requirements('GL-CON-5', why_not_scenario='Real credential files and scrubber; hostile structures and rotation are injected locally.')
 class ScrubberFixTests(unittest.TestCase):
     def test_acceptance_overlapping_credentials_use_original_text(self):
@@ -59,6 +119,352 @@ class ScrubberFixTests(unittest.TestCase):
                             output.extend(scrub.feed({'text': piece}))
                         output.extend(scrub.finish())
                         self.assertEqual(expected, ''.join(frame['text'] for frame in output))
+
+    def test_f4d_deferred_overlap_every_split_and_order(self):
+        secrets = ('abcdefghijklmnop', 'ijklmnopqrstuvwx')
+        for order in (secrets, secrets[::-1]):
+            for value, expected in (('abcdefghijklmnopqrstuvwx', '[removed]'),
+                                    ('safe abcdefghijklmnopqrstuvwx end.', 'safe [removed] end.')):
+                for cut in range(len(value) + 1):
+                    with self.subTest(order=order, cut=cut, value=value):
+                        scrub = rs.ResultScrubber([], dict(zip(('ACCESS_TOKEN', 'OTHER_TOKEN'), order)))
+                        out = scrub.feed({'text': value[:cut]})
+                        out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+                        self.assertEqual(expected, ''.join(f['text'] for f in out))
+                        self.assertEqual(0, scrub._pending_bytes)
+
+    def test_f4d_reverse_overlap_discriminates_original_head(self):
+        secret = 'isolated-overlap-credential'
+        encoded = base64.b64encode(secret.encode()).decode()
+        raw = encoded[-16:] + 'Z' * 40
+        value = encoded + 'Z' * 40
+        for order in ((secret, raw), (raw, secret)):
+            environment = dict(zip(('ACCESS_TOKEN', 'OTHER_TOKEN'), order))
+            with self.subTest(order=order, path='direct'):
+                self.assertEqual('[removed]', rs.ResultScrubber([], environment)(value))
+            for cut in range(len(value) + 1):
+                with self.subTest(order=order, cut=cut):
+                    scrub = rs.ResultScrubber([], environment)
+                    out = scrub.feed({'text': value[:cut]})
+                    out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+                    self.assertEqual('[removed]', ''.join(f['text'] for f in out))
+
+    def test_f4d_undecided_prefix_empty_frames_do_no_rescans(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        self.assertEqual([], scrub.feed({'text': 'P'}))
+        with mock.patch.object(scrub, '_resolve', wraps=scrub._resolve) as resolve:
+            for _ in range(1000):
+                self.assertEqual([], scrub.feed({'text': ''}))
+            self.assertEqual(0, resolve.call_count, 'empty frames rescanned undecided prefix')
+            self.assertEqual(1, sum(map(len, scrub._carry.values())))
+        out = scrub.feed({'text': 'w==!'}) + scrub.finish()
+        self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+        self.assertEqual({}, scrub._short_token_suffix)
+        self.assertEqual(0, scrub._pending_bytes)
+
+    def test_f4d_encoded_context_normalization_is_linear(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        self.assertEqual([{'text': 'C'}], scrub.feed({'text': 'C'}))
+        value = 'QUFB!' * 2000
+        scanned = 0
+        original = rs._BASE64_WRAPS
+        def counted_sub(replacement, text, *args):
+            nonlocal scanned
+            scanned += len(text)
+            return original.sub(replacement, text, *args)
+        with mock.patch.object(rs, '_BASE64_WRAPS', wraps=original) as wraps:
+            wraps.sub.side_effect = counted_sub
+            out = scrub.feed({'text': value}) + scrub.finish()
+        self.assertEqual(value, ''.join(f['text'] for f in out))
+        self.assertLess(scanned, len(value) * 20, 'prefix normalization must be linear')
+
+    def test_f4d_raw_replacements_size_each_field_once(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?'})
+        value = '? ' * 2000
+        scanned = 0
+        original = json.dumps
+        def counted_dumps(value, *args, **kwargs):
+            nonlocal scanned
+            result = original(value, *args, **kwargs)
+            scanned += len(result)
+            return result
+        with mock.patch.object(rs.json, 'dumps', side_effect=counted_dumps):
+            out = scrub.feed({'text': value}) + scrub.finish()
+        self.assertEqual('[removed] ' * 2000, ''.join(f['text'] for f in out))
+        self.assertLess(scanned, len(value) * 30, 'per-occurrence field sizing')
+
+    def test_f4d_round1_overlapping_starts(self):
+        value = 'a' * 17
+        for path in ('whole', 'stream'):
+            with self.subTest(path=path):
+                scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': 'a' * 16})
+                if path == 'whole':
+                    actual = scrub(value)
+                else:
+                    out = scrub.feed({'text': value[:16]}) + scrub.feed({'text': value[16:]}) + scrub.finish()
+                    actual = ''.join(f['text'] for f in out)
+                self.assertEqual('[removed]', actual)
+
+    def test_f4d_round1_raw_overlap_preserves_short_encoded_candidate(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': '?', 'OTHER_TOKEN': 'abcdefghijklmnop!P'})
+        out = scrub.feed({'text': 'abcdefghijklmnop!P'})
+        out += scrub.feed({'text': 'w==!'}) + scrub.finish()
+        self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+
+    def test_f4d_round1_auth_carry_work_and_release(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': 'isolated-credential-9'})
+        visited = 0
+        original = scrub._replace_short_spans
+        def counted(slots, spans):
+            nonlocal visited
+            visited += len(slots)
+            return original(slots, spans)
+        out = []
+        with mock.patch.object(scrub, '_replace_short_spans', side_effect=counted):
+            out += scrub.feed({'text': 'Bearer ' + 'Z' * 20 + 'a'})
+            for _ in range(400):
+                out += scrub.feed({'text': 'a'})
+            self.assertLess(visited, 400 * 30, 'cumulative carry slot visits')
+            self.assertGreater(len(out), 380, 'releasable auth frames must drain')
+            out += scrub.feed({'text': '!'}) + scrub.finish()
+        self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+
+    def test_f4d_round1_cyclic_credential_work(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': 'a' * 8 + 'b' * 8,
+                                       'OTHER_TOKEN': 'b' * 8 + 'a' * 8})
+        scanned = 0
+        original = scrub._tail
+        def counted(text, *args):
+            nonlocal scanned
+            scanned += len(text)
+            return original(text, *args)
+        out = []
+        with mock.patch.object(scrub, '_tail', side_effect=counted):
+            for _ in range(200):
+                out += scrub.feed({'text': 'a' * 8})
+                out += scrub.feed({'text': 'b' * 8})
+            self.assertLess(scanned, 3200 * 30, 'cumulative original text scanned')
+            out += scrub.feed({'text': '!'}) + scrub.finish()
+        self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+
+    def test_f4d_round1_auth_occurrences_have_linear_suffix_work(self):
+        scrub = rs.ResultScrubber([], {})
+        value = ('Bearer ' + 'Z' * 20 + '! ') * 1000
+        with StringWork(rs.ResultScrubber._resolve) as counter:
+            out = scrub.feed({'text': value}) + scrub.finish()
+        work = counter.copied
+        self.assertGreater(work, 0, 'counter must observe real copies')
+        self.assertEqual('[removed]! ' * 1000, ''.join(f['text'] for f in out))
+        self.assertLess(work, len(value) * 20, 'per-match suffix copying is quadratic')
+
+    def test_f4d_round1_shape_continuation_preserves_leading_prose(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': 'isolated-credential-9'})
+        out = scrub.feed({'text': 'see sk-' + 'Z' * 20 + 'a'})
+        out += scrub.feed({'text': 'more!'}) + scrub.finish()
+        self.assertEqual('see [removed]!', ''.join(f['text'] for f in out))
+
+    def test_f4d_round1_uppercase_escape_forms_every_split(self):
+        secret = 'isolated-é-credential'
+        for value in (quote(secret, safe=''), ''.join('\\u%04X' % ord(c) for c in secret)):
+            self.assertEqual('[removed]', rs.ResultScrubber([], {'ACCESS_TOKEN': secret})(value))
+            for cut in range(len(value) + 1):
+                with self.subTest(value=value, cut=cut):
+                    scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+                    out = scrub.feed({'text': value[:cut]})
+                    out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+                    self.assertEqual('[removed]', ''.join(f['text'] for f in out))
+
+    def test_f4d_round2_init_fields_are_whole_values(self):
+        secret = 'F4-login-material!!'
+        value = bridge_fixture.init_frame()
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+        self.assertEqual(scrub(value), value)
+        self.assertEqual([value], scrub.feed(value))
+        self.assertEqual([], scrub.finish())
+
+    def test_f4d_round2_message_boundaries_preserve_accounting(self):
+        secret = 'F4-login-material!!'
+        encoded = base64.b64encode(b'x' + secret.encode()).decode()
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+        index = 0
+        for newline in ('\n', '\r\n', r'\n', r'\r\n'):
+            for wrap in range(1, len(encoded)):
+                value = encoded[:wrap] + newline + encoded[wrap:]
+                for cut in range(len(value) + 1):
+                    out = []
+                    for piece in (value[:cut], value[cut:]):
+                        out += scrub.feed({'type': 'assistant', 'message': {'id': str(index),
+                            'content': [{'type': 'text', 'text': piece}]}})
+                    out += scrub.feed({'type': 'message_stop'})
+                    actual = ''.join(f['message']['content'][0]['text'] for f in out if 'message' in f)
+                    self.assertEqual(rs.ResultScrubber([], {'ACCESS_TOKEN': secret})(value), actual)
+                    self.assertEqual(0, scrub._pending_bytes)
+                    index += 1
+        self.assertEqual([], scrub.finish())
+
+    def test_f4d_round2_private_suffix_charges_its_stream_key(self):
+        environment = {'ACCESS_TOKEN': 'abcdefghijklmnop', 'OTHER_TOKEN': 'ijklmnopqrstuvwx'}
+        scrub = rs.ResultScrubber([], environment)
+        def frame(piece):
+            return {'method': 'item/delta', 'params': {'itemId': 'X' * 512, 'text': piece}}
+        out = scrub.feed(frame('abcdefghijklmnop'))
+        self.assertEqual(1, len(out))
+        self.assertEqual(0, scrub._continuation_bytes)
+        key = next(iter(scrub._carry))
+        self.assertGreaterEqual(scrub._pending_bytes, scrub._key_size(key),
+                                'private source must charge its retained identity and path')
+        out += scrub.feed(frame('qrstuvwx!')) + scrub.finish()
+        self.assertEqual(rs.ResultScrubber([], environment)('abcdefghijklmnopqrstuvwx!'),
+                         ''.join(f['params']['text'] for f in out))
+        self.assertEqual(0, scrub._pending_bytes)
+        self.assertEqual(set(), scrub._virtual_frames)
+
+    def test_f4d_round2_covered_shape_prefix_does_not_block_delivery(self):
+        secret = '3333333333333333'
+        value = 'safe sk-' + 'z' * 32
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+        first = scrub.feed({'text': value})
+        self.assertEqual([{'text': 'safe [removed]'}], first)
+        out = first + scrub.feed({'text': 'Z!'}) + scrub.finish()
+        self.assertEqual(rs.ResultScrubber([], {'ACCESS_TOKEN': secret})(value + 'Z!'),
+                         ''.join(f['text'] for f in out))
+        self.assertEqual(0, scrub._pending_bytes)
+
+    def test_f4d_round2_short_boundary_failure_links(self):
+        value = 'xq!q!q!'
+        expected = 'xq![removed]!'
+        self.assertEqual(expected, rs.ResultScrubber([], {'ACCESS_TOKEN': 'q!q'})(value))
+        for cut in range(len(value) + 1):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': 'q!q'})
+            out = scrub.feed({'text': value[:cut]})
+            out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+            with self.subTest(cut=cut):
+                self.assertEqual(expected, ''.join(frame['text'] for frame in out))
+
+    def test_f4d_round2_short_raw_protected_values(self):
+        for secret in ('?', 'ab', 'abc', 'four', '1234567'):
+            for frame in ({'id': secret}, {secret: 'safe'}, {'usage': {'label': secret}}):
+                for stream in (False, True):
+                    scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+                    with self.subTest(secret=secret, stream=stream, frame=frame):
+                        with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                            (scrub.feed if stream else scrub)(frame)
+
+    def test_f4d_round2_embedded_base64_boundary_sextets(self):
+        secret = 'isolated-long-fake-credential'
+        raw = secret.encode()
+        # Nonzero context bits on both sides, all three byte alignments.
+        for offset in range(3):
+            value = base64.b64encode(b'\xff' * offset + raw + b'\xff').decode()
+            left, right = offset * 8 // 6, ((offset + len(raw)) * 8 + 5) // 6
+            expected = value[:left] + '[removed]' + value[right:]
+            self.assertEqual(expected, rs.ResultScrubber([], {'ACCESS_TOKEN': secret})(value))
+            for cut in range(len(value) + 1):
+                scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+                out = scrub.feed({'text': value[:cut]})
+                out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+                with self.subTest(offset=offset, cut=cut):
+                    self.assertEqual(expected, ''.join(f['text'] for f in out))
+
+    def test_f4d_round2_fully_deferred_auth_marker(self):
+        value = 'Bearer ' + 'Z' * 16 + 'X!'
+        secret = 'Bearer ' + 'Z' * 16 + 'Q!'
+        self.assertEqual('[removed]!', rs.ResultScrubber([], {'ACCESS_TOKEN': secret})(value))
+        for cut in range(len(value) + 1):
+            scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
+            out = scrub.feed({'text': value[:cut]})
+            out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+            with self.subTest(cut=cut):
+                self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+
+    def test_f4d_round2_partial_shape_covers_this_tail(self):
+        value = 'sk-' + 'Z' * 20 + '! sk-abcd'
+        scrub = rs.ResultScrubber([], {})
+        whole = scrub.feed({'type': 'result', 'text': value}) + scrub.finish()
+        self.assertEqual('[removed]! [removed]', ''.join(f['text'] for f in whole))
+        # Whole closing field is the comparison oracle for all split frames.
+        for cut in (len(value), *range(len(value))):
+            scrub = rs.ResultScrubber([], {})
+            out = scrub.feed({'text': value[:cut]})
+            out += scrub.feed({'text': value[cut:]}) + scrub.finish()
+            with self.subTest(cut=cut):
+                self.assertEqual('[removed]! [removed]', ''.join(f['text'] for f in out))
+
+    def test_f4d_round2_whitespace_auth_work_and_release(self):
+        for marker in ('Bearer ', 'Basic '):
+            scrub = rs.ResultScrubber([], {})
+            out = []
+            scanned = 0
+            original = scrub._tail
+            def counted(text, *args):
+                nonlocal scanned
+                scanned += len(text)
+                return original(text, *args)
+            with mock.patch.object(scrub, '_tail', side_effect=counted):
+                out += scrub.feed({'text': marker})
+                for _ in range(300):
+                    out += scrub.feed({'text': ' '})
+                self.assertLess(scanned, 307 * 20)
+                self.assertLess(sum(len(node[field]) for slots in scrub._carry.values()
+                                    for _, node, field in slots), rs.MAX_SECRET_BYTES)
+                out += scrub.feed({'text': 'Z' * 20 + '!'}) + scrub.finish()
+            expected = '[removed]!'
+            self.assertEqual(expected, rs.ResultScrubber([], {})(marker + ' ' * 300 + 'Z' * 20 + '!'))
+            self.assertEqual(expected, ''.join(f['text'] for f in out))
+            scrub = rs.ResultScrubber([], {})
+            scrub.feed({'text': marker})
+            with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                for _ in range(rs.MAX_SECRET_BYTES + 1):
+                    scrub.feed({'text': ' '})
+            scrub = rs.ResultScrubber([], {})
+            released = scrub.feed({'text': marker + 'Z' * 20})
+            for _ in range(300):
+                released += scrub.feed({'text': ' '})
+            self.assertGreater(len(released), 280, 'resolved auth must not hold whitespace')
+
+    def test_f4d_round2_shape_regex_work(self):
+        # Expose actual regex attempts: anchored matching at each word boundary
+        # has the same search semantics, and charges the attempted token bytes.
+        original = rs._SHAPE_TAIL
+        work = 0
+        class CountedSearch:
+            def search(self, text, start_at=0, end_at=None):
+                nonlocal work
+                for start in range(start_at, len(text) if end_at is None else end_at):
+                    if start and text[start - 1].isalnum():
+                        continue
+                    end = start
+                    while original.pattern.endswith('$') and end < len(text) and text[end] in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~+/=-':
+                        end += 1
+                    work += end - start + 12
+                    match = original.match(text, start)
+                    if match:
+                        return match
+        value = 'sk-' * 400 + '!'
+        with mock.patch.object(rs, '_SHAPE_TAIL', CountedSearch()):
+            scrub = rs.ResultScrubber([], {})
+            out = scrub.feed({'text': value}) + scrub.finish()
+        self.assertEqual('[removed]!', ''.join(f['text'] for f in out))
+        self.assertLess(work, len(value) * 20, 'regex token bytes attempted')
+
+    def test_f4d_round2_active_keys_are_incremental(self):
+        scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': 'q!q'})
+        tracked = []
+        for name in ('_carry', '_left_context', '_base64_context'):
+            mapping = VisitedDict(getattr(scrub, name))
+            setattr(scrub, name, mapping)
+            tracked.append(mapping)
+        out = []
+        for piece in ('q', '!q!'):
+            for index in range(200):
+                out += scrub.feed({'method': 'item/outputText/delta',
+                                   'params': {'itemId': f'item-{index}', 'delta': piece}})
+        self.assertLess(sum(mapping.visits for mapping in tracked), 400 * 30)
+        out += scrub.finish()
+        for index in range(200):
+            value = ''.join(f['params']['delta'] for f in out
+                            if f['params']['itemId'] == f'item-{index}')
+            self.assertEqual(rs.ResultScrubber([], {'ACCESS_TOKEN': 'q!q'})('q!q!'), value)
 
     def test_fix2_protected_encoded_values_and_keys_refuse(self):
         for secret in ('?', 'ab', 'abc', 'four', '1234567', TOKEN):
@@ -455,13 +861,13 @@ class TransportFixTests(unittest.TestCase):
                                 if provider == 'claude' else {'method': 'item/agentMessage/delta',
                                     'params': {'threadId': a.thread_id, 'delta': text}})
                     for value in forms(TOKEN):
-                        a.proc.lines.put(json.dumps(frame('safe ' + value + ' end')))
+                        a.proc.lines.put(json.dumps(frame('safe ' + value + ' end.')))
                         event = a.poll(1)
                         self.assertIsNotNone(event)
                         self.assertNotIn(value, json.dumps(event))
                     for cut in range(1, len(TOKEN)):
                         output = []
-                        for piece in (TOKEN[:cut], TOKEN[cut:] + ' end'):
+                        for piece in (TOKEN[:cut], TOKEN[cut:] + ' end.'):
                             a.proc.lines.put(json.dumps(frame(piece)))
                         output.extend((a.poll(1), a.poll(1)))
                         texts = ''.join(event['message']['content'][0]['text'] for event in output)

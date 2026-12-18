@@ -419,14 +419,17 @@ class ContractCapTests(unittest.TestCase):
                 marker.write_bytes(marker.read_bytes() + b' ')
                 self.assertFalse(launch_journal._confirmed(value, str(marker)))
             record = {'run': 'fixture', 'decision': 'kept', 'padding': 'x' * 1024}
-            size = len((json.dumps(record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
+            sequence = 123456789
+            serialized_record = {**record, '_record_sequence': sequence}
+            size = len((json.dumps(serialized_record, sort_keys=True, ensure_ascii=True) + '\n').encode('ascii'))
             writer = egress_proxy.RecordLog(str(root), max_bytes=size * 2)
-            writer.write(record)
-            writer.write(record)
-            self.assertEqual(size * 2, Path(writer.path).stat().st_size)
-            writer.write(record)
-            self.assertEqual(size, Path(writer.path).stat().st_size)
-            self.assertEqual(size * 2, Path(writer.path + '.1').stat().st_size)
+            with mock.patch.object(egress_proxy.time, 'monotonic_ns', return_value=sequence):
+                writer.write(record)
+                writer.write(record)
+                self.assertEqual(size * 2, Path(writer.path).stat().st_size)
+                writer.write(record)
+                self.assertEqual(size, Path(writer.path).stat().st_size)
+                self.assertEqual(size * 2, Path(writer.path + '.1').stat().st_size)
 
     def test_driver_intake_and_dispatch_token_populations_cross_their_limits(self):
         import io

@@ -51,11 +51,11 @@ SQL_METHODS = frozenset({
 # ceiling while retaining the existing total byte/AST/call/report budgets and
 # every client root. A larger inventory never changes conformance findings.
 # 0.4.0 (2026-11-29, P6 integration fix): the S32 runner modules took the runtime past 256 (265 with the
-# integration's branches; the full report answered audit_source_limit); doubled, still finite. The total byte
-# ceiling (6.75 of 8 MiB) is unchanged.
+# integration's branches; the full report answered audit_source_limit); doubled, keeping the 8 MiB source cap.
 MAX_MODULES = 512
 MAX_SOURCE_BYTES = 1_048_576
-MAX_TOTAL_BYTES = 8 * MAX_SOURCE_BYTES
+# 0.8.114 crossed the 8 MiB total while each file remained within its own cap.
+MAX_TOTAL_BYTES = 9 * MAX_SOURCE_BYTES
 # 0.4.0 (2026-12-05, D-CAP-1): the runtime passed 1,000,000 AST nodes (1,001,529 with batch 0.8.87 and D-CAP-1; the
 # full report answered audit_source_limit); doubled, still finite, as MAX_MODULES and MAX_CALLS were. The byte,
 # call, import, depth and report ceilings are unchanged and still bound the parse.

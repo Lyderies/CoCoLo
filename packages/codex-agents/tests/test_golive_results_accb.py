@@ -62,27 +62,17 @@ class FormsAcceptanceTests(unittest.TestCase):
         scrub = rs.ResultScrubber([], {'HTTPS_PROXY': 'user:password-long@example.test:3128', 'API_KEY': '1'})
         frames = [{'type': 'user', 'message': {'role': 'user', 'content': 'user 1 userland'},
                    'user': 'plain.', '1': 'plain.', 'usage': {'label': '1', 'input_tokens': 1}}]
-        expected = [{**frames[0], 'message': {'role': 'user', 'content': '[removed] [removed] userland'}}]
-        try:
-            output = self.collect(scrub, frames)
-        except ValueError:
-            self.fail('short remembered value refused protected metadata')
-        self.assertEqual(expected, output)
+        with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+            self.collect(scrub, frames)
 
     def test_b2_protected_refusal_threshold_is_eight_characters(self):
-        for secret in ('abcdefg', 'abcdefgh', 'abcdefghijklmnop'):
+        # Round 2 requirement: every exact protected raw value is protected.
+        for secret in ('?', 'abcdefg', 'abcdefgh', 'abcdefghijklmnop'):
             for frame in ({'type': secret}, {'role': secret}, {secret: 'plain.'}, {'usage': {'label': secret}}):
                 with self.subTest(secret=secret, frame=frame):
                     scrub = rs.ResultScrubber([], {'ACCESS_TOKEN': secret})
-                    if len(secret) >= 8:
-                        with self.assertRaisesRegex(ValueError, rs.REFUSAL):
-                            scrub.feed(frame)
-                    else:
-                        try:
-                            output = self.collect(scrub, [frame])
-                        except ValueError:
-                            self.fail('seven-character credential refused a protected field/key')
-                        self.assertEqual([frame], output)
+                    with self.assertRaisesRegex(ValueError, rs.REFUSAL):
+                        scrub.feed(frame)
 
     def test_b3_bearer_basic_prose_survives_close(self):
         for prose in ('Send a Bearer token.', 'uses HTTP basic auth.', 'Bearer short', 'Basic short',

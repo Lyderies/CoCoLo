@@ -1,0 +1,6 @@
+test_generate_test_metadata
+tests.test_s1_launch_metadata
+tests.test_attest
+tests.test_e2e_setup_package_rollback
+tests.test_install_c
+tests.test_login_start
