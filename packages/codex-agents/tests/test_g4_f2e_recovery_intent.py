@@ -127,6 +127,55 @@ class RecoveryIntentTests(unittest.TestCase):
     def test_intent_removal_failure_retains_intent(self):
         self.completion_failure('unlink')
 
+    def replacement_failure(self, fault):
+        # No container text or sticky mode can conceal lost independent custody.
+        self.lock.write_bytes(b'')
+        original_open, original_sync, original_unlink = os.open, os.fsync, Path.unlink
+        removed = False
+        unlinks = []
+
+        def opened(path, flags, *args, **kwargs):
+            if removed and Path(path) == self.intent and flags & os.O_CREAT and fault == 'create':
+                raise OSError(28, 'synthetic replacement intent create failure')
+            return original_open(path, flags, *args, **kwargs)
+
+        def sync(fd):
+            if removed:
+                info = os.fstat(fd)
+                if stat.S_ISDIR(info.st_mode) or fault == 'fsync':
+                    raise OSError(5, 'synthetic persistent replacement synchronization failure')
+            return original_sync(fd)
+
+        def unlink(path, *args, **kwargs):
+            nonlocal removed
+            result = original_unlink(path, *args, **kwargs)
+            if path == self.intent:
+                removed = True
+                unlinks.append(path)
+            return result
+
+        recovery, journal = self.recovery()
+        with mock.patch.object(ls.os, 'open', side_effect=opened), \
+                mock.patch.object(ls.os, 'fsync', side_effect=sync), \
+                mock.patch.object(Path, 'unlink', unlink), \
+                mock.patch.object(ls, '_persist_refusal', side_effect=OSError(28, 'synthetic record failure')), \
+                mock.patch.object(ls, '_write_note', side_effect=OSError(28, 'synthetic note failure')), \
+                mock.patch.object(ls.os, 'fchmod', side_effect=OSError(5, 'synthetic chmod failure')):
+            self.assertIsNone(self.settle(recovery))
+        self.verify_retained(recovery, journal)
+        # Existence after a failed replacement fsync is insufficient: with no
+        # durable successor, the original synchronized intent must stay linked.
+        self.assertEqual([], unlinks, 'last durable refusal was unlinked without a durable successor')
+        self.assertEqual(b'', self.lock.read_bytes())
+
+    @requirements('GL-ID-4')
+    def test_replacement_intent_create_failure_retains_durable_refusal(self):
+        self.replacement_failure('create')
+
+    @requirements('GL-ID-4')
+    def test_persistent_replacement_fsync_failure_retains_durable_refusal(self):
+        self.replacement_failure('fsync')
+
     def unavailable_marker(self, fault):
         original_open, original_flock = os.open, ls.fcntl.flock
         marker_fds = set()

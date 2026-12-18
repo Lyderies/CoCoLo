@@ -1,4 +1,80 @@
-# F2e status
+# F2e fix round 1 status — 2026-12-18
+
+Starting revision `382eb488f`, branch fix/114-f2e. Requirements updated first,
+then two additive tests shown red on that revision, then product fixes. Runner
+OFF, containers OFF, synthetic fixtures only, COCOLO_SKIP_REAL_PODMAN=1 on every
+run. Changes remain uncommitted; no real credentials/sign-ins/containers read,
+no service operation, install, commit or raw evidence added to the repository.
+
+GL-ID-4 / F2e-1 and F2e-4: `_finish_recovery_intent` now synchronizes a `.refused`
+successor before unlinking the intent. Failed successor publication leaves the
+original durable intent. Failed post-unlink synchronization keeps that durable
+successor even when recreation or replacement fsync fails. For clean completion
+only, the successor created by this call is unlinked as the final operation,
+after directory synchronization and close. Its deletion need not survive a
+crash: resurrection conservatively refuses. Pre-existing permanent refusals
+remain. Guard, flock, successful recovery and descriptor budgets are preserved;
+no schema, reason, limit or process site changed.
+
+Red-test file: `packages/codex-agents/tests/test_g4_f2e_recovery_intent.py`.
+New proofs (both red on `382eb488f` -> green):
+
+- `test_replacement_intent_create_failure_retains_durable_refusal`: missing
+  independent intent on base.
+- `test_persistent_replacement_fsync_failure_retains_durable_refusal`: base
+  unlinks its last durable intent; replacement existence is insufficient.
+
+Both start with an empty marker, combine record + note + fchmod failure with
+post-unlink/replacement failure, check read-only status and fresh-store
+LoginBusy, then enter a NEW real ContainerRecovery/runtime/store and prove
+permanent refusal, journal settlement, unchanged empty marker and LoginBusy.
+With publication failing, the original durable intent must never be unlinked.
+The initial F2e work had **five red tests and one base-green unlink control**;
+this round adds two reds. All eight RecoveryIntentTests now pass.
+
+Checks for this round:
+
+- Initial red wrapper: 33 tests / 8.886 s, two new reds and the existing
+  activation boot-identity None failure.
+- Exact-base comparison: temporarily restored only login_store.py from HEAD
+  `382eb488f`, retained additive tests, ran both requested modules plus mandatory
+  lifetime/activation guards, then restored green source in `finally`.
+  110 tests / 8.802 s: two new reds, six DeathProof mount-inspection failure
+  reports (two methods), one activation failure. All seven remaining failure
+  reports therefore reproduce on the exact starting product.
+- Final eight-module codex wrapper, using the historical command below:
+  166 tests / 23.677 s, seven baseline failure reports, zero errors,
+  metadata_errors empty. All eight F2e tests, login/identity tests, lifetime
+  guards, inventory and review catalogue pass.
+- Root metadata wrapper, command below: 9 passed / 19.596 s;
+  metadata_errors empty.
+- parallel_tests, both requested modules, command below: 85 tests, 3.837 s
+  worker elapsed, 4.397 s summed worker time, metadata_errors empty. All eight
+  F2e tests pass; six existing DeathProof component subprocess-audit errors
+  remain. No stage, layer, assertion or audit rule was relaxed.
+- Catalogue regenerated twice byte-identically; SHA-256
+  `f4c1a2e83df924a423fa47e6677f06459a85db157ee6f02866caf42bc24ecb19`.
+  Only two own GL-ID-4 check entries added; no new requirement ID or module.
+- Ruff check . and git diff --check pass. No test remains running.
+
+Incoming IDs: H-G4F2D-1, GL-ID-4 / F2e-1..4, authorities D1896/D1849;
+verifier HIGH in reviews/040-g4-f2e-review-run-* has no separate supplied ID.
+H-G4F2D-1 remains OPEN for primary / G4 4.6 native socket/process,
+backup/restore, Linux and DeathProof proof plus component-audit disposition,
+empty metadata_errors and fresh review. Unit proof does not authorize activation.
+F2e-2/F2e-3 assertions are unchanged; D1849 pin accounting is in assertions.md.
+README.md here supplies corrected checklist wording; the control worktree's
+old review packet was read only and is for the primary to refresh.
+
+Wrapper scratch retained for owner cleanup:
+`/private/tmp/claude-501/rt-g4f2e-{7097,7543,8079,8515,9468,10153,10673}`;
+parallel scratch `/private/tmp/ptrcszbo78`, run record
+`$TMPDIR/cocolo-test-record-q8keug9b`.
+
+## Historical implementation report before fix round 1
+
+The following describes the initial F2e build. Its restoration-only durability
+claim is superseded by the durable-successor implementation above.
 
 Implemented on fix/114-f2e, base batch/0.8.114 `5f96502b8`.
 Requirements preceded tests and product changes. Runner OFF, containers OFF,

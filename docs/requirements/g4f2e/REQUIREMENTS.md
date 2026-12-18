@@ -6,8 +6,11 @@ remain OFF; all fixtures are synthetic and every run disables real Podman.
 1. GL-ID-4 / F2e-1: intent completion must synchronize its directory before
    unlinking the intent. Failure to open/synchronize that directory or remove
    the intent must retain refusal. A failed post-unlink synchronization must
-   restore the intent. Combined permanent-record, note and fchmod failure must
-   still leave an independent refusal visible to a fresh store and status.
+   retain durable independent custody without depending on replacement creation
+   or replacement synchronization. Never unlink the last durable refusal before
+   its successor is durable. Combined permanent-record, note and fchmod failure,
+   plus replacement-create or persistent replacement-fsync failure, must leave
+   an initially empty marker refused by a fresh store and later real recovery.
 2. GL-ID-4 / F2e-2: marker open and operational flock errors must synchronize
    independent intent custody before attempting permanent refusal publication.
    Combined record and note failure must leave that intent; later recovery
