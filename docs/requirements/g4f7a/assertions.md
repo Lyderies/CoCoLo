@@ -13,22 +13,17 @@ codex_agents/project_driver.py.module_ast_sha256:
 Reason: G4F7A-UNCERTAIN persists unavailable recovery comparisons as uncertain.
 No process site added, removed or modified; only this runtime module's AST changes.
 
-## Existing assertion requiring primary disposition
+## Applied existing assertion (18 Dec, D1849)
 
 packages/codex-agents/tests/test_golive_recovery.py:1016,
 RealLedgerRecoveryTests.both_identity_writes_fail (used by both
 test_C1_both_writes_fail_mismatch_stays_held_through_restart_and_signin and
 test_C1_both_writes_fail_uncertain_stays_held_through_restart_and_signin):
 old `self.assertEqual('unresolved', self.journal.entry(self.token).get('identity_pending'))`
--> proposed `self.assertEqual('uncertain', self.journal.entry(self.token).get('identity_pending'))`.
+-> new `self.assertEqual('uncertain', self.journal.entry(self.token).get('identity_pending'))`.
 The missing/consumed before comparison is now explicitly persisted as uncertain
 on recovery; all refusal, retained-workspace and zero-usage assertions remain.
 This is a state-name correction for G4F7A-UNCERTAIN, not permission to settle.
-The file is outside the brief's allowlist, so it remains unchanged pending scope
-clarification. D1849 pre-approves the assertion's semantics; the primary must
-apply this one-line correction if file-scope expansion is not supplied here.
-
-## Applied by the primary (18 Dec, D1849)
-
-test_golive_recovery.py:1016 old 'unresolved' -> new 'uncertain' applied as proposed above. Requirement G4F7A-UNCERTAIN
-(H-N21: a recovery comparison that cannot run is persisted uncertain). Line 1026 (initial custody before any observation) stays 'unresolved'.
+Applied by the primary in green commit 657f30ce3, after red commit 34706195e.
+Line 1026 (initial custody before observation) remains 'unresolved'.
+Fix round 1 changes documentation only; no additional assertions or pins changed.

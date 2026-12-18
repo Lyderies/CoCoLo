@@ -31,3 +31,9 @@ runner, proxies, H-N25 overlap (F7b), or BLK-8 dispatch recovery settlement.
 Merge bar: demonstrate baseline failures before runtime edits; preserve already
 passing controls without inventing regressions; named wrapper/metadata checks;
 primary native/security review and post-G3 live proof remain separate obligations.
+
+Fix round 1 is documentation only: reconcile the recorded red/green commits and
+applied D1849 assertion, inventory restore_observation's exception/transient
+paths without changing behavior, and record any retry limitation as a hand-off.
+Native scope is 36 existing codex modules plus test_g4_f7a_observe_after; root
+scope is test_generate_test_metadata and tests.test_s1_launch_metadata.
